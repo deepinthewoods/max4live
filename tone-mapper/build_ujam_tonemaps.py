@@ -271,6 +271,8 @@ def render_instrument(spec):
     c_umap, c_mus, c_hyb, c_as, m_timings = build_4_modes_v2(
         X_timbre, X_env, X_attack, X_sustain, X_move, M
     )
+    c_u2 = m_timings.pop("coords_umap2d")
+    c_m2 = m_timings.pop("coords_mus2d")
     m_timings["render_and_dsp_sec"] = round(t_render, 2)
     m_timings["total_sec"] = round(time.time() - t_start, 2)
 
@@ -291,6 +293,8 @@ def render_instrument(spec):
             "musical4d": {"label": "Musical 4D", "axes": ["Env", "Bright", "Char", "Move"], "coords": round4(c_mus)},
             "hybrid2p2": {"label": "Hybrid 2+2", "axes": ["Timb X", "Timb Y", "Env", "Move"], "coords": round4(c_hyb)},
             "attsus": {"label": "Att / Sus", "axes": ["Att X", "Att Y", "Sus X", "Sus Y"], "coords": round4(c_as)},
+            "umap2d": {"label": "2D UMAP", "dims": 2, "axes": ["Map X", "Map Y", "-", "-"], "coords": round4(c_u2)},
+            "musical2d": {"label": "2D Env/Brt", "dims": 2, "axes": ["Env", "Bright", "-", "-"], "coords": round4(c_m2)},
         },
         "presets": [
             {"name": r[0], "category": r[1], "path": r[2]}

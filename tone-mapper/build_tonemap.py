@@ -382,10 +382,22 @@ def build_4_modes_v2(X_timbre, X_env, X_attack, X_sustain, X_move, M):
     coords_attsus = np.column_stack([ot_sobol_2d(emb_att), ot_sobol_2d(emb_sus)])
     t_d = time.time() - t0
 
+    # Mode E: 2D UMAP (full-sound 2D plane -> OT-Sobol for N<=1500, SoftBlend50 for huge banks)
+    t0 = time.time()
+    emb_2d_full = umap.UMAP(
+        n_components=2, n_neighbors=nn, min_dist=0.22, metric="cosine", random_state=42,
+    ).fit_transform(X_full_bal)
+    coords_umap2d = ot_sobol_2d(emb_2d_full)
+    t_e = time.time() - t0
+
+    # Mode F: 2D Musical (Env Pluck->Pad x Bright Dark->Bright)
+    coords_mus2d = coords_musical[:, :2].copy()
+
     return (
         coords_umap4d, coords_musical, coords_hybrid, coords_attsus,
         {"mode_a_umap4d": round(t_a, 3), "mode_b_musical4d": round(t_b, 4),
-         "mode_c_hybrid2p2": round(t_c, 3), "mode_d_attsus": round(t_d, 3)},
+         "mode_c_hybrid2p2": round(t_c, 3), "mode_d_attsus": round(t_d, 3),
+         "mode_e_umap2d": round(t_e, 3), "coords_umap2d": coords_umap2d, "coords_mus2d": coords_mus2d},
     )
 
 
@@ -416,6 +428,8 @@ def main():
     coords_umap4d, coords_musical, coords_hybrid, coords_attsus, m_timings = build_4_modes_v2(
         X_timbre, X_env, X_attack, X_sustain, X_move, M
     )
+    coords_umap2d = m_timings.pop("coords_umap2d")
+    coords_mus2d = m_timings.pop("coords_mus2d")
     m_timings["dsp_feature_extraction"] = round(t_feat, 3)
     m_timings["total_mapping_stage"] = round(time.time() - t_total, 3)
 
@@ -442,6 +456,8 @@ def main():
             "musical4d": {"label": "Musical 4D", "axes": ["Env", "Bright", "Char", "Move"], "coords": round4(coords_musical)},
             "hybrid2p2": {"label": "Hybrid 2+2", "axes": ["Timb X", "Timb Y", "Env", "Move"], "coords": round4(coords_hybrid)},
             "attsus": {"label": "Att / Sus", "axes": ["Att X", "Att Y", "Sus X", "Sus Y"], "coords": round4(coords_attsus)},
+            "umap2d": {"label": "2D UMAP", "dims": 2, "axes": ["Map X", "Map Y", "-", "-"], "coords": round4(coords_umap2d)},
+            "musical2d": {"label": "2D Env/Brt", "dims": 2, "axes": ["Env", "Bright", "-", "-"], "coords": round4(coords_mus2d)},
         },
         "presets": [
             {"name": p["name"], "category": p["category"], "values": [round(float(v), 6) for v in p["values"]]}

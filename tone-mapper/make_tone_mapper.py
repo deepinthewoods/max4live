@@ -37,7 +37,7 @@ def make_dial(obj_id, varname, shortname, pres_x, patch_x):
             "parameter_enable": 1,
             "patching_rect": [patch_x, 90.0, 44.0, 48.0],
             "presentation": 1,
-            "presentation_rect": [pres_x, 62.0, 52.0, 48.0],
+            "presentation_rect": [pres_x, 65.0, 52.0, 48.0],
             "saved_attribute_attributes": {
                 "valueof": {
                     "parameter_initial": [64.0],
@@ -66,7 +66,7 @@ def make_label(obj_id, text, pres_x, patch_x):
             "numoutlets": 0,
             "patching_rect": [patch_x, 340.0, 62.0, 18.0],
             "presentation": 1,
-            "presentation_rect": [pres_x - 4.0, 112.0, 60.0, 18.0],
+            "presentation_rect": [pres_x - 4.0, 114.0, 60.0, 16.0],
             "text": text,
             "textjustification": 1,
             "textcolor": [0.82, 0.85, 0.88, 1.0],
@@ -227,27 +227,27 @@ def build_patcher():
                 "text": "init",
             }
         },
-        # 4-way Mode selector (UMAP 4D / Musical 4D / Hybrid 2+2 / Att / Sus)
+        # 6-way Mode selector (4D: UMAP / Musical / Hybrid / Att-Sus + 2D: 2D UMAP / 2D Env-Brt)
         {
             "box": {
                 "id": "obj-mode",
                 "maxclass": "live.tab",
-                "num_lines_patching": 1,
-                "num_lines_presentation": 1,
+                "num_lines_patching": 2,
+                "num_lines_presentation": 2,
                 "numinlets": 1,
                 "numoutlets": 3,
                 "outlettype": ["", "", "float"],
                 "parameter_enable": 1,
-                "patching_rect": [340.0, 50.0, 260.0, 22.0],
+                "patching_rect": [340.0, 46.0, 260.0, 34.0],
                 "presentation": 1,
-                "presentation_rect": [8.0, 27.0, 260.0, 20.0],
+                "presentation_rect": [8.0, 26.0, 260.0, 34.0],
                 "saved_attribute_attributes": {
                     "valueof": {
-                        "parameter_enum": ["UMAP 4D", "Musical", "Hybrid", "Att / Sus"],
+                        "parameter_enum": ["UMAP 4D", "Musical 4D", "Hybrid 2+2", "Att / Sus", "2D UMAP", "2D Env/Brt"],
                         "parameter_initial": [2.0],
                         "parameter_initial_enable": 1,
                         "parameter_longname": "Mapping Mode",
-                        "parameter_mmax": 3,
+                        "parameter_mmax": 5,
                         "parameter_shortname": "Mode",
                         "parameter_type": 2,
                         "parameter_unitstyle": 9,

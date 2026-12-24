@@ -13,11 +13,13 @@ Max for Live devices, JavaScript engines, and offline synth tone-mapping / envel
 
 ## Tone Mapper (`tone-mapper/`)
 
-Maps thousands of synthesizer & instrument presets into a unified 4-dial space with **4 switchable 4D modes**:
+Maps thousands of synthesizer & instrument presets into a unified **4-dial or 2-dial** space with **6 switchable modes**:
 1. **UMAP 4D** — Perceptually block-balanced 3-slice DSP features (liftered MFCCs 1–12, spectral contrast, HPSS harmonicity, envelope & movement) projected via UMAP + PCA-aligned 50% Soft-Blend.
 2. **Musical 4D** — Explicit interpretable axes: `Env` (Pluck → Pad), `Bright` (Dark → Bright), `Char` (Pure Harmonic → Harsh/Percussive via HPSS + Contrast), `Move` (Static → Evolving).
 3. **Hybrid 2+2** — Residualized 2D Timbre UMAP (2D Optimal Transport onto a Sobol lattice for 96% space reachability) + explicit `Env` & `Move`.
 4. **Att / Sus** — Independent 2D Attack transient plane + 2D Sustain/Evolution plane.
+5. **2D UMAP** *(2 knobs: D1/D2 only)* — Full acoustic manifold compressed onto a single smooth 2D plane (`Map X`, `Map Y`, using 2D Optimal Transport for `N ≤ 1500` and PCA Soft-Blend50 for huge banks; D3 & D4 ignored).
+6. **2D Env/Brt** *(2 knobs: D1/D2 only)* — Direct `Env` (Pluck → Pad) × `Bright` (Dark → Bright) 2-knob mode (D3 & D4 ignored).
 
 ### Devices
 - `[TN] Tone Mapper.amxd` + `tone-mapper.js`: Auto-detects the synth on the track, supports 15 banks (Operator, Synth1, Dexed, Surge XT via UDP OSC `:53280`, Vital via `[TN] Vital Host`, and 6 UJAM VST2 instruments via `[TN] UJAM <ID>` hosts), and features **Topology-Aware Discrete-Compatibility-Weighted IDW interpolation** (`Interp On` + `Snap Disc On`), verified in real audio benchmarks (`tone-mapper/experiments/EXPERIMENTS.md`) to reduce Synth1 interpolation mud by **95%** (`38% -> 2%`) and Dexed FM dead-silent morphs by **83%** (`13.3% -> 2.2%`).

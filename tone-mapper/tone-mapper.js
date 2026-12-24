@@ -59,7 +59,7 @@ var PRIMARY_TOPO_KEYS = [
     "osc2 ring modulation", "osc2 sync",
 ];
 
-var MODE_KEYS = ["umap4d", "musical4d", "hybrid2p2", "attsus"];
+var MODE_KEYS = ["umap4d", "musical4d", "hybrid2p2", "attsus", "umap2d", "musical2d"];
 var HYSTERESIS = 0.006;
 var INTERP_K = 4;        // max blended neighbors
 var INTERP_POOL = 12;    // candidate pool searched for topology-compatible neighbors
@@ -91,6 +91,8 @@ function updateAxisLabels() {
         ["Env", "Bright", "Char", "Move"],
         ["Timb X", "Timb Y", "Env", "Move"],
         ["Att X", "Att Y", "Sus X", "Sus Y"],
+        ["Map X", "Map Y", "-", "-"],
+        ["Env", "Bright", "-", "-"],
     ][modeIdx] || ["D1", "D2", "D3", "D4"];
 
     var axes = fallback;
@@ -457,6 +459,17 @@ function snapdisc(v) {
     }
 }
 
+function isCurrentMode2D() {
+    if (modeIdx >= 4) return true;
+    if (bank && bank.modes) {
+        var mObj = bank.modes[MODE_KEYS[modeIdx]];
+        if (mObj && (mObj.dims === 2 || (mObj.coords && mObj.coords.length > 0 && mObj.coords[0].length === 2))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function setDial(axis, val) {
     var v = Number(val);
     if (v > 1.0) {
@@ -467,6 +480,10 @@ function setDial(axis, val) {
         return;
     }
     dials[axis] = v;
+    // Ignore D3/D4 when in a 2D mode so bumping unused knobs never shifts presets
+    if (axis >= 2 && isCurrentMode2D()) {
+        return;
+    }
     applyNearest(false);
 }
 
@@ -509,6 +526,7 @@ function applyNearest(force) {
     var n = coords.length;
 
     var q0 = dials[0], q1 = dials[1], q2 = dials[2], q3 = dials[3];
+    var is2D = (mObj.dims === 2) || (n > 0 && coords[0].length === 2);
 
     if (!interpOn || isFileRecall) {
         // --- Snap mode (or lossless file recall): single nearest preset with hysteresis ---
@@ -520,9 +538,14 @@ function applyNearest(force) {
             var c = coords[i];
             var a0 = c[0] - q0;
             var a1 = c[1] - q1;
-            var a2 = c[2] - q2;
-            var a3 = c[3] - q3;
-            var d2 = a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
+            var d2;
+            if (is2D) {
+                d2 = a0 * a0 + a1 * a1;
+            } else {
+                var a2 = c[2] - q2;
+                var a3 = c[3] - q3;
+                d2 = a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
+            }
             if (i === currentPresetIdx) {
                 curD2 = d2;
             }
@@ -603,9 +626,14 @@ function applyNearest(force) {
         var c2 = coords[i2];
         var b0 = c2[0] - q0;
         var b1 = c2[1] - q1;
-        var b2 = c2[2] - q2;
-        var b3 = c2[3] - q3;
-        var dd = b0 * b0 + b1 * b1 + b2 * b2 + b3 * b3;
+        var dd;
+        if (is2D) {
+            dd = b0 * b0 + b1 * b1;
+        } else {
+            var b2 = c2[2] - q2;
+            var b3 = c2[3] - q3;
+            dd = b0 * b0 + b1 * b1 + b2 * b2 + b3 * b3;
+        }
         if (dd < poolD2[P - 1]) {
             var pos = P - 1;
             while (pos > 0 && dd < poolD2[pos - 1]) {
