@@ -23,8 +23,9 @@ Maps thousands of synthesizer & instrument presets into a unified **4-dial or 2-
 
 ### Devices
 - `[TN] Tone Mapper.amxd` + `tone-mapper.js`: Auto-detects the synth on the track, supports 15 banks (Operator, Synth1, Dexed, Surge XT via UDP OSC `:53280`, Vital via `[TN] Vital Host`, and 6 UJAM VST2 instruments via `[TN] UJAM <ID>` hosts), and features **Topology-Aware Discrete-Compatibility-Weighted IDW interpolation** (`Interp On` + `Snap Disc On`), verified in real audio benchmarks (`tone-mapper/experiments/EXPERIMENTS.md`) to reduce Synth1 interpolation mud by **95%** (`38% -> 2%`) and Dexed FM dead-silent morphs by **83%** (`13.3% -> 2.2%`).
-- `[TN] Tone Dial Follower.amxd` + `tone-dial-follower.js`: Routes `control` track hardware dials (`M7/M8/B7/B8 -> D1..D4`, `T7 / 2T7 -> Attack Override`) automatically to whichever track is currently selected.
-- `[TN] Vital Host.amxd` & `ujam/hosts/[TN] UJAM *.amxd`: Native Max `[vst~]` VST2 hosts enabling instant lossless `.fxp`/`.fxb` preset recall and Attack Override control (`SE-BRAAASS`, `SE-STRIIIINGS`, `VB-DANDY`, `VB-MELLOW`, `VG-AMBER2`, `VG-SPARKLE2`).
+- `[TN] Tone Dial Follower.amxd` + `tone-dial-follower.js`: Routes `control` track hardware dials automatically to whichever track is currently selected (`M7/M8 -> D1/D2`, `T7/2T7 -> Attack Override`; on 4D synth tracks `B7/B8 -> D3/D4`; on 2D UJAM tracks with `[TN] UJAM Macro Morpher`, `B7/B8/T6/M6/B6 -> K1..K5`).
+- `[TN] UJAM Macro Morpher.amxd` + `ujam-macro-morpher.js`: Auto-detecting 2-, 3-, and 5-knob multi-parameter morphing controller for all UJAM plugins (`SE-BRAAASS`, `SE-STRIIIINGS`, `VB-DANDY`, `VB-MELLOW`, `VG-AMBER2`, `VG-SPARKLE2`, `USYNTH`, `Virtual Pianist`, `FIN-NEO`, `FIN-RETRO`, `FIN-MICRO`), supporting both `[TN] UJAM *.amxd` hosts (`tn_ujam_param`) and native VSTs.
+- `[TN] Vital Host.amxd` & `ujam/hosts/[TN] UJAM *.amxd`: Native Max `[vst~]` VST2 hosts enabling instant lossless `.fxp`/`.fxb` preset recall, Attack Override, and live parameter morphing (`SE-BRAAASS`, `SE-STRIIIINGS`, `VB-DANDY`, `VB-MELLOW`, `VG-AMBER2`, `VG-SPARKLE2`).
 
 ### Licensing & Pre-built Banks
 Only strictly **CC0-1.0 / GPL-3.0** open-licensed tone maps are committed under `tone-mapper/banks/`:

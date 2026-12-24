@@ -128,6 +128,9 @@ def build_patcher(inst_id, title, dll_path, accent_rgba):
         {"box": {"id": "obj-rx-patch", "maxclass": "newobj", "numinlets": 0, "numoutlets": 1, "outlettype": [""], "patching_rect": [420.0, 145.0, 122.0, 22.0], "text": "receive tn_ujam_patch"}},
         {"box": {"id": "obj-route-patch", "maxclass": "newobj", "numinlets": 2, "numoutlets": 2, "outlettype": ["", ""], "patching_rect": [420.0, 175.0, 128.0, 22.0], "text": f"route {inst_id}"}},
         {"box": {"id": "obj-prep-read", "maxclass": "newobj", "numinlets": 1, "numoutlets": 1, "outlettype": [""], "patching_rect": [420.0, 205.0, 78.0, 22.0], "text": "prepend read"}},
+        # Receive VST2 param morphs from [TN] UJAM Macro Morpher ("<ID> <1-based idx> <norm>")
+        {"box": {"id": "obj-rx-param", "maxclass": "newobj", "numinlets": 0, "numoutlets": 1, "outlettype": [""], "patching_rect": [260.0, 145.0, 126.0, 22.0], "text": "receive tn_ujam_param"}},
+        {"box": {"id": "obj-route-param", "maxclass": "newobj", "numinlets": 2, "numoutlets": 2, "outlettype": ["", ""], "patching_rect": [260.0, 175.0, 128.0, 22.0], "text": f"route {inst_id}"}},
 
         # Core [vst~] hosting the UJAM VST2 DLL
         {
@@ -184,6 +187,8 @@ def build_patcher(inst_id, title, dll_path, accent_rgba):
         {"patchline": {"source": ["obj-rx-patch", 0], "destination": ["obj-route-patch", 0]}},
         {"patchline": {"source": ["obj-route-patch", 0], "destination": ["obj-prep-read", 0]}},
         {"patchline": {"source": ["obj-prep-read", 0], "destination": ["obj-vst", 0]}},
+        {"patchline": {"source": ["obj-rx-param", 0], "destination": ["obj-route-param", 0]}},
+        {"patchline": {"source": ["obj-route-param", 0], "destination": ["obj-vst", 0]}},
         # Attack Override onset swell wiring
         {"patchline": {"source": ["obj-midiparse", 0], "destination": ["obj-unpack", 0]}},
         {"patchline": {"source": ["obj-unpack", 1], "destination": ["obj-vel-gt", 0]}},
