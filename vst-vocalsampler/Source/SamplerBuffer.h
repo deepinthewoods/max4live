@@ -253,6 +253,8 @@ public:
 
             const int frameSlot = (int) ((a / kAnalysisHop) % capacityFrames);
             frames[(size_t) frameSlot] = f;
+            latestGateAtomic.store (f.gateOpen, std::memory_order_relaxed);
+            latestMidiAtomic.store (f.voiced ? f.bestMidi : 0.0f, std::memory_order_relaxed);
 
             a += kAnalysisHop;
             done++;
@@ -261,6 +263,9 @@ public:
         totalAnalyzedSamples.store (a, std::memory_order_release);
         return done;
     }
+
+    bool getLatestGateOpen() const noexcept { return latestGateAtomic.load (std::memory_order_relaxed); }
+    float getLatestMidi() const noexcept { return latestMidiAtomic.load (std::memory_order_relaxed); }
 
     // Snapshot the latest up to 30 seconds chronologically into an immutable FrozenBuffer!
     std::shared_ptr<FrozenBuffer> createChronologicalSnapshot (PitchAlgo algo, float gateThreshDb, bool reanalyzeAll) const
@@ -362,6 +367,8 @@ private:
     std::vector<AnalysisFrame> frames;
     std::atomic<int64_t> totalWrittenSamples { 0 };
     std::atomic<int64_t> totalAnalyzedSamples { 0 };
+    std::atomic<bool> latestGateAtomic { false };
+    std::atomic<float> latestMidiAtomic { 0.0f };
 };
 
 } // namespace vocal

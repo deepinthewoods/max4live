@@ -20,6 +20,7 @@ TNVocalSamplerProcessor::TNVocalSamplerProcessor()
 
     masterBuffer.prepare (44100.0);
     for (auto& v : voices) v.prepare (44100.0, 512);
+    retiredBuffers.reserve (64);
 
     for (auto* id : { "start", "pitch_rank", "algo", "gate_db", "slot", "freeze_trig",
                       "skip_silence", "snap_onsets", "snap_pitch" })
@@ -336,14 +337,11 @@ void TNVocalSamplerProcessor::run()
         const int hops = masterBuffer.pumpAnalysis (liveEngine, algo, gateDb, 24);
         if (hops > 0)
         {
-            auto latest = masterBuffer.createChronologicalSnapshot (algo, gateDb, false);
-            if (latest && latest->valid && ! latest->frames.empty())
-            {
-                const auto& f = latest->frames.back();
-                liveGateOpenAtomic.store (f.gateOpen, std::memory_order_relaxed);
-                liveDetectedMidiAtomic.store (f.voiced ? f.bestMidi : 0.0f, std::memory_order_relaxed);
-            }
+            liveGateOpenAtomic.store (masterBuffer.getLatestGateOpen(), std::memory_order_relaxed);
+            liveDetectedMidiAtomic.store (masterBuffer.getLatestMidi(), std::memory_order_relaxed);
         }
+
+        drainRetiredBuffers();
 
         if (freezePending.exchange (false, std::memory_order_acq_rel))
         {
@@ -466,21 +464,23 @@ void TNVocalSamplerProcessor::triggerMidiNote (int channel, int midiNote, float 
         rootHz    = vocal::midiToHz (rootExact);
     }
 
-    // Pick free voice or steal oldest releasing / oldest active
+    // Pick free voice (cap Stretch Pro cleanly at 6 simultaneous voices to protect audio buffer headroom!)
+    const int voiceCap = (pitchMode == vocal::PitchMode::StretchPro) ? std::min (6, kMaxVoices) : kMaxVoices;
     int pick = -1;
-    for (int i = 0; i < kMaxVoices; ++i)
+    for (int i = 0; i < voiceCap; ++i)
         if (! voices[(size_t) i].active) { pick = i; break; }
 
     if (pick < 0)
     {
         uint64_t oldestAge = UINT64_MAX;
-        for (int i = 0; i < kMaxVoices; ++i)
+        for (int i = 0; i < voiceCap; ++i)
         {
             const uint64_t sc = voices[(size_t) i].releasing ? voices[(size_t) i].age : (voices[(size_t) i].age + (1ULL << 40));
             if (sc < oldestAge) { oldestAge = sc; pick = i; }
         }
     }
 
+    retireBufferOffAudioThread (voices[(size_t) pick].buf);
     voices[(size_t) pick].trigger (channel, midiNote, velocity, fb,
                                    vStart, vEnd, semiShift, snapSemi, rootHz,
                                    attackMs, releaseMs, currentSampleRate,
@@ -593,14 +593,50 @@ void TNVocalSamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             if (v.active) v.renderBlock (outL, outR, cursor, numSamples - cursor, currentSampleRate, rp);
     }
 
-    // Update live playhead telemetry for UI visualizer
+    // Update live playhead telemetry & safely retire finished voice buffer refs off the audio thread!
     for (int i = 0; i < kMaxVoices; ++i)
     {
         if (voices[(size_t) i].active && voices[(size_t) i].buf && voices[(size_t) i].buf->numSamples > 0)
+        {
             voiceNormPosAtomics[(size_t) i].store ((float) (voices[(size_t) i].playPos / (double) voices[(size_t) i].buf->numSamples), std::memory_order_relaxed);
+        }
         else
+        {
             voiceNormPosAtomics[(size_t) i].store (-1.0f, std::memory_order_relaxed);
+            if (voices[(size_t) i].buf)
+                retireBufferOffAudioThread (voices[(size_t) i].buf);
+        }
     }
+    retireBufferOffAudioThread (activeBuf);
+}
+
+void TNVocalSamplerProcessor::retireBufferOffAudioThread (std::shared_ptr<const vocal::FrozenBuffer>& ptr) noexcept
+{
+    if (! ptr) return;
+    // Fast path: if background/slot still holds another reference (use_count > 1), decrementing won't free memory!
+    if (ptr.use_count() > 1)
+    {
+        ptr.reset();
+        return;
+    }
+    // Last reference! Hand off to background thread so ~FrozenBuffer() NEVER calls free() on the audio thread!
+    const juce::SpinLock::ScopedTryLockType gl (gcLock);
+    if (gl.isLocked() && retiredBuffers.size() < retiredBuffers.capacity())
+    {
+        retiredBuffers.push_back (std::move (ptr));
+    }
+    // If lock contended, leave ptr until next block (still zero free on audio thread!)
+}
+
+void TNVocalSamplerProcessor::drainRetiredBuffers()
+{
+    std::vector<std::shared_ptr<const vocal::FrozenBuffer>> toFree;
+    {
+        const juce::SpinLock::ScopedLockType gl (gcLock);
+        if (! retiredBuffers.empty())
+            toFree.swap (retiredBuffers);
+    }
+    // Destroyed here on background thread!
 }
 
 std::shared_ptr<const vocal::FrozenBuffer> TNVocalSamplerProcessor::getActiveFrozenBuffer() const

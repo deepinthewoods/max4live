@@ -253,6 +253,68 @@ int main (int argc, char** argv)
         }
     }
 
+    // [BENCH] Measure real-time audio-thread CPU % per 512-sample block (budget = 11,610 us at 44.1 kHz)
+    std::cout << "\n[BENCH] Real-time Audio-Thread CPU Benchmark (512 samples @ 44.1 kHz, budget = 11,610 us):\n";
+    auto benchBlocks = [&] (const char* label, int numBlocks, std::initializer_list<int> notes) {
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        // Warmup trigger
+        if (notes.size() > 0)
+        {
+            buf.clear();
+            midi.clear();
+            for (int n : notes) midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+            proc.processBlock (buf, midi);
+        }
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        for (int b = 0; b < numBlocks; ++b)
+        {
+            buf.clear();
+            midi.clear();
+            proc.processBlock (buf, midi);
+        }
+        const double elapsedUs = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1e6;
+        const double usPerBlock = elapsedUs / (double) numBlocks;
+        const double pctRt = (usPerBlock / (512.0 / 44100.0 * 1e6)) * 100.0;
+        std::cout << "  " << label << ": " << usPerBlock << " us/block (" << pctRt << "% of 1 core)\n";
+        // Release notes cleanly
+        if (notes.size() > 0)
+        {
+            midi.clear();
+            for (int n : notes) midi.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+            for (int b = 0; b < 30; ++b) { buf.clear(); proc.processBlock (buf, midi); midi.clear(); }
+        }
+    };
+
+    setParamPlain (proc.apvts, "play_mode", 0.0f);
+    setParamPlain (proc.apvts, "loop_mode", 1.0f);
+    setParamPlain (proc.apvts, "start", 5.0f);
+    proc.reanalyzeActiveSlotSync();
+
+    benchBlocks ("Idle Recording (30s Ring Write)", 200, {});
+    for (int pm = 0; pm < 4; ++pm)
+    {
+        setParamPlain (proc.apvts, "pitch_mode", (float) pm);
+        const std::string lbl = std::string ("4-Voice Chord [") + kShiftNames[pm] + "]";
+        benchBlocks (lbl.c_str(), 120, { 57, 60, 64, 69 });
+    }
+
+    // Background thread pitch analysis CPU benchmark (how fast pYIN analyzes 1.0 second of audio)
+    {
+        vocal::VocalPitchEngine bgEng;
+        vocal::AnalysisFrame fr;
+        std::array<float, vocal::kAnalysisWindow> win {};
+        for (int i = 0; i < vocal::kAnalysisWindow; ++i)
+            win[(size_t) i] = 0.4f * std::sin (2.0f * juce::MathConstants<float>::pi * 220.0f * (float) i / 44100.0f);
+        const int hopsPerSec = 44100 / vocal::kAnalysisHop; // 86 hops/sec
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        for (int h = 0; h < hopsPerSec; ++h)
+            bgEng.analyzeFrame (win.data(), 44100.0, vocal::PitchAlgo::PYIN, -40.0f, fr);
+        const double bgMs = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t0) * 1000.0;
+        std::cout << "  Background Thread pYIN (1.0s of live audio = " << hopsPerSec << " hops): "
+                  << bgMs << " ms (" << (bgMs / 10.0) << "% of 1 background core)\n";
+    }
+
     std::cout << "\nALL VOCAL SAMPLER V2 C++ UNIT TESTS PASSED!\n";
     return 0;
 }

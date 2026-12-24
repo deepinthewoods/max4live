@@ -102,6 +102,12 @@ private:
     std::array<std::shared_ptr<vocal::FrozenBuffer>, vocal::kNumFreezeSlots> frozenSlots;
     int nextFreezeSlot = 0;
 
+    // Off-thread garbage collector so releasing voices NEVER call free() on the audio thread!
+    juce::SpinLock gcLock;
+    std::vector<std::shared_ptr<const vocal::FrozenBuffer>> retiredBuffers;
+    void retireBufferOffAudioThread (std::shared_ptr<const vocal::FrozenBuffer>& ptr) noexcept;
+    void drainRetiredBuffers();
+
     mutable juce::SpinLock rootLock;
     std::array<vocal::RootCandidate, vocal::kMaxCandidates> rootCandidates;
     std::atomic<int> currentStartFrameAtomic { 0 };

@@ -261,7 +261,6 @@ private:
             if (env <= 0.0f)
             {
                 active = false;
-                buf.reset();
                 return false;
             }
         }
@@ -282,7 +281,6 @@ private:
             else
             {
                 active = false;
-                buf.reset();
                 return false;
             }
         }
