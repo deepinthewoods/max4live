@@ -1,0 +1,41 @@
+# Python & caches
+__pycache__/
+*.py[cod]
+.venv/
+
+# Audio renders, archives, synth binaries & raw presets (never commit!)
+*.wav
+*.flac
+*.mp3
+*.zip
+*.7z
+*.tar.gz
+*.exe
+*.msi
+*.dll
+*.vst3
+*.fxp
+*.fxb
+*.sy1
+*.syx
+*.vital
+*.vitalbank
+*.patch
+*.adg
+
+# Local scratch / raw download caches
+tone-mapper/audio/
+tone-mapper/downloads/
+tone-mapper/synth1/
+tone-mapper/dexed/
+tone-mapper/surge/
+tone-mapper/vital/
+tone-mapper/ujam/fxb/
+
+# Proprietary, commercial, or mixed-provenance tone-map banks (local user-generated only)
+tone-mapper/banks/Operator_*.json
+tone-mapper/banks/Synth1_*.json
+tone-mapper/banks/Dexed_All_*.json
+tone-mapper/banks/Vital_All_*.json
+tone-mapper/banks/UJAM_*.json
+tone-mapper/banks/*_raw.json

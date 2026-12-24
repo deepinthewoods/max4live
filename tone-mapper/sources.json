@@ -1,0 +1,241 @@
+{
+  "updated": "2026-12-24",
+  "synths": [
+    {
+      "id": "operator",
+      "name": "Ableton Operator",
+      "binary_source": "Ableton Live 12 Built-in",
+      "binary_license": "Proprietary (Ableton EULA)",
+      "packs": [
+        {
+          "id": "operator_factory",
+          "name": "Ableton Live Core Library + Factory Packs",
+          "source_url": "local://Ableton Live 12",
+          "count": 396,
+          "license": "Proprietary (Ableton EULA)",
+          "redistribute_params": false,
+          "redistribute_coords_only": false
+        }
+      ]
+    },
+    {
+      "id": "synth1",
+      "name": "Synth1 VST64",
+      "binary_source": "https://daichilab.sakura.ne.jp/softsynth/Synth1V113beta3.zip",
+      "binary_license": "Freeware (Ichiro Toda)",
+      "installed_path": "C:\\Vst\\Synth1\\Synth1 VST64.dll",
+      "packs": [
+        {
+          "id": "synth1_202202",
+          "name": "Synth1 25,000 Presets Zipbank (2022-02)",
+          "source_url": "https://archive.org/details/synth1_202202",
+          "local_file": "synth1/banks/synth1_202202_zipbank.zip",
+          "license": "Unspecified / Mixed 3rd-party freeware",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        },
+        {
+          "id": "synth1presets_archive",
+          "name": "Synth1 Presets Archive",
+          "source_url": "https://archive.org/details/synth1presets",
+          "local_file": "synth1/banks/synth1presets__synth1presets.zip",
+          "license": "Unspecified / Mixed 3rd-party freeware",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        },
+        {
+          "id": "opensynth1_factory",
+          "name": "OpenSynth1 Factory Soundbank",
+          "source_url": "https://github.com/letsdig/OpenSynth1",
+          "local_file": "synth1/banks/OpenSynth1-Factory-Soundbank.tar.gz",
+          "license": "Open-source repo (verify upstream patch authors)",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        },
+        {
+          "id": "aveline_dungeon_synth",
+          "name": "Aveline's Synth1 Dungeon Synth Bank",
+          "source_url": "https://archive.org/details/avelines-synth1-dungeon-synth-bank",
+          "local_file": "synth1/banks/avelines-synth1-dungeon-synth-bank__avelines-synth1-dungeon-synth-bank.zip",
+          "count": 32,
+          "license": "Freeware (no explicit redistribution license)",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        },
+        {
+          "id": "eyezer_hardstyle",
+          "name": "Eyezer Free Hardstyle Presets For Synth1",
+          "source_url": "https://archive.org/details/deekay",
+          "local_file": "synth1/banks/deekay__Eyezer Free Hardstyle Presets For Synth1.zip",
+          "count": 47,
+          "license": "Freeware (no explicit redistribution license)",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        }
+      ]
+    },
+    {
+      "id": "dexed",
+      "name": "Dexed 1.1.1",
+      "binary_source": "https://github.com/asb2m10/dexed/releases/download/v1.1.1/Dexed-1.1.1-win.zip",
+      "binary_license": "GPL-3.0",
+      "installed_path": "C:\\Vst\\Dexed\\Dexed.vst3",
+      "packs": [
+        {
+          "id": "aquanode_dexed_cc0",
+          "name": "Aquanode Soundscapes (Dexed Banks)",
+          "source_url": "https://github.com/aquanodemusic/aquanode-soundscapes",
+          "local_file": "vital/packs/aquanode-soundscapes_CC0.zip",
+          "syx_files": 12,
+          "license": "CC0-1.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        },
+        {
+          "id": "dexed_cart_1_0",
+          "name": "Dexed Cart 1.0 (BlackWinny All-The-Web)",
+          "source_url": "https://archive.org/details/3221-dexed-cart-1.0",
+          "local_file": "dexed/packs/Dexed_cart_1.0_archiveorg.zip",
+          "syx_files": 3837,
+          "license": "Mixed historical provenance (contains 1980s commercial DX7 cartridges)",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        },
+        {
+          "id": "yamaha_dx7_patch_library",
+          "name": "Yamaha-DX7-patch-library (BlackWinny GitHub Mirror)",
+          "source_url": "https://github.com/visualizersdotnl/Yamaha-DX7-patch-library",
+          "local_file": "dexed/packs/Yamaha-DX7-patch-library_BlackWinny.zip",
+          "syx_files": 3874,
+          "license": "Repo LICENSE is CC0-1.0, but includes historical commercial DX7 cartridges",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        }
+      ]
+    },
+    {
+      "id": "surge_xt",
+      "name": "Surge XT 1.4.0",
+      "binary_source": "https://github.com/surge-synthesizer/surge/releases/download/v1.4.0/surge-xt-win64-1.4.0-portable-install.zip",
+      "binary_license": "GPL-3.0",
+      "installed_path": "C:\\Vst\\Surge Synth Team\\Surge XT.vst3",
+      "packs": [
+        {
+          "id": "surge_xt_bundled",
+          "name": "Surge XT 1.4.0 Bundled Library (patches_factory + patches_3rdparty)",
+          "source_url": "https://github.com/surge-synthesizer/surge/releases/tag/v1.4.0",
+          "local_dir": "C:\\Vst\\Surge Synth Team\\SurgeXTData",
+          "count": 3563,
+          "license": "CC0-1.0 / GPL-3.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        },
+        {
+          "id": "ironcross32_surge_xt",
+          "name": "ironcross32 Surge XT Patches",
+          "source_url": "https://github.com/ironcross32/Surge-XT-Patches",
+          "local_file": "surge/packs/ironcross32_Surge-XT-Patches.zip",
+          "count": 201,
+          "license": "CC0-1.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        },
+        {
+          "id": "agehin_surge_xt",
+          "name": "Antoine Gehin Surge XT Presets",
+          "source_url": "https://github.com/antoinegehinstudios/agehin-preset-surgeXT",
+          "local_file": "surge/packs/agehin_preset_surgeXT.zip",
+          "count": 3,
+          "license": "GPL-3.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        }
+      ]
+    },
+    {
+      "id": "vital",
+      "name": "Vital",
+      "binary_source": "https://vital.audio/ (free account login required for VitalInstaller.exe)",
+      "binary_license": "Source GPL-3.0 (mtytel/vital); official factory presets & wavetables proprietary",
+      "installed_path": "C:\\Vst\\Vital.vst3",
+      "packs": [
+        {
+          "id": "aquanode_vital_cc0",
+          "name": "Aquanode Soundscapes (Vital Presets)",
+          "source_url": "https://github.com/aquanodemusic/aquanode-soundscapes",
+          "local_file": "vital/packs/aquanode-soundscapes_CC0.zip",
+          "count": 451,
+          "license": "CC0-1.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        },
+        {
+          "id": "abstractionmage_vital_cc0",
+          "name": "AbstractionMage Vital Presets",
+          "source_url": "https://github.com/abstractionmage/Vital-Presets",
+          "local_file": "vital/packs/abstractionmage_Vital-Presets_CC0.zip",
+          "count": 8,
+          "license": "CC0-1.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        },
+        {
+          "id": "christ_offer_vital_cc0",
+          "name": "christ-offer Vitalium Presets",
+          "source_url": "https://github.com/christ-offer/vitalium-presets",
+          "local_file": "vital/packs/christ-offer_vitalium-presets_CC0.zip",
+          "count": 3,
+          "license": "CC0-1.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        },
+        {
+          "id": "nahush2321_vitalium_gpl3",
+          "name": "nahush2321 Vitalium Presets",
+          "source_url": "https://github.com/nahush2321/Vitalium-presets",
+          "local_file": "vital/packs/nahush2321_Vitalium-presets_GPL3.zip",
+          "count": 229,
+          "license": "GPL-3.0",
+          "redistribute_params": true,
+          "redistribute_coords_only": true
+        },
+        {
+          "id": "jpriebe_qub1t_vital",
+          "name": "qub1t Vital Presets",
+          "source_url": "https://github.com/jpriebe/qub1t-vital-presets",
+          "local_file": "vital/packs/jpriebe_qub1t-vital-presets.zip",
+          "count": 195,
+          "license": "No LICENSE file (All Rights Reserved by default)",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        },
+        {
+          "id": "miserlou_vital_presets",
+          "name": "Miserlou VitalPresets",
+          "source_url": "https://github.com/Miserlou/VitalPresets",
+          "local_file": "vital/packs/Miserlou_VitalPresets.zip",
+          "count": 2461,
+          "license": "No LICENSE file (contains tweaks of other free packs)",
+          "redistribute_params": false,
+          "redistribute_coords_only": "hash-indexed only"
+        }
+      ]
+    },
+    {
+      "id": "ujam_suite",
+      "name": "UJAM Instruments (SE-BRAAASS, SE-STRIIIINGS, VB-DANDY, VB-MELLOW, VG-AMBER2, VG-SPARKLE2)",
+      "binary_source": "Commercial / Local UJAM App installation (C:\\Vst\\UJAM\\)",
+      "binary_license": "Proprietary (UJAM EULA)",
+      "installed_path": "C:\\Vst\\UJAM\\",
+      "notes": "USYNTH (2080/CORE/DELUXE) and Virtual Pianist (VIBE/VOGUE) are UJAM v4 container plugins whose own authorization service fails with 'Version 4 not supported' in headless hosts and were intentionally skipped without bypassing auth.",
+      "packs": [
+        { "id": "ujam_se_braaass", "name": "SE-BRAAASS GlobalPresets", "count": 271, "license": "Proprietary (UJAM EULA)", "redistribute_params": false, "redistribute_coords_only": false },
+        { "id": "ujam_se_striiiings", "name": "SE-STRIIIINGS GlobalPresets", "count": 413, "license": "Proprietary (UJAM EULA)", "redistribute_params": false, "redistribute_coords_only": false },
+        { "id": "ujam_vb_dandy", "name": "VB-DANDY Factory Presets", "count": 100, "license": "Proprietary (UJAM EULA)", "redistribute_params": false, "redistribute_coords_only": false },
+        { "id": "ujam_vb_mellow", "name": "VB-MELLOW Factory Presets", "count": 160, "license": "Proprietary (UJAM EULA)", "redistribute_params": false, "redistribute_coords_only": false },
+        { "id": "ujam_vg_amber2", "name": "VG-AMBER2 Factory Presets", "count": 268, "license": "Proprietary (UJAM EULA)", "redistribute_params": false, "redistribute_coords_only": false },
+        { "id": "ujam_vg_sparkle2", "name": "VG-SPARKLE2 Factory Presets", "count": 281, "license": "Proprietary (UJAM EULA)", "redistribute_params": false, "redistribute_coords_only": false }
+      ]
+    }
+  ]
+}
