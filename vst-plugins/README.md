@@ -10,6 +10,8 @@ Native, **pure-VST3 + Standalone** (zero VST2 SDK, static `/MT` CRT with zero ex
 | **TN Mite** | `TN Mite.vst3` | MIDI FX / Instrument | `[TN] Mite.amxd` | Tempo-synced polyphonic MIDI rhythm repeater (`1/64`–`1/1` or `50–1000 ms`, chord-preserving seeded `Random Drop %`, `Bars`/`Notes`/`NoteOn` reset, `Quantize`, `Retrigger`, `Random Delay` jitter, `Gate %`, zero hanging notes). |
 | **TN Morphling** | `TN Morphling.vst3` | Audio FX Container | `[TN] Morphling.amxd` | Pure-VST3 container hosting **any VST3 audio effect** with 128-slot parameter snapshot morphing, `Partial` changed-params-only mode, `Power Gate` bypass remapping, discrete parameter snapping, and JSON snapshot export/import. |
 | **TN Morphling Synth** | `TN Morphling Synth.vst3` | Instrument Container | `[TN] Morphling.amxd` | Instrument-typed build of TN Morphling so DAWs like Ableton Live let you drop it directly on a MIDI track to host & morph **any VST3 synthesizer**. |
+| **TN Auto Strum** | `TN Auto Strum.vst3` | MIDI FX / Instrument | `[TN] Auto Strum.amxd` | Chord strummer with `Strum Time` (0–400 ms), `Tension` curve, `Crescendo` velocity ramp, `Looseness`, `Up/Down/Alternate/Random` direction, and serial-tracked zero-stuck-note Note-Offs. |
+| **TN Attack Override** | `TN Attack Override.vst3` | Instrument Container | `[TN] Attack Override.amxd` | Universal VST3 synth wrapper: `0–124` overrides attack (`1 ms..4 s`) with calibrated v2 recipes (**Dexed** 32-alg carrier-only, **Vital**, **Surge XT**, **Generic**) + **Pad Assist** + **Audio Onset-Swell VCA** fallback, and `125–127` (`PRESET`) transparently restores original preset defaults. |
 
 ## DAW Routing Notes
 

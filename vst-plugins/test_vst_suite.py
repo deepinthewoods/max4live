@@ -110,10 +110,12 @@ def test_mite_midi():
     print("  Mite 120 BPM 1/16 polyphonic chord repeat + drop PASS!")
 
 if __name__ == "__main__":
-    test_load_and_state("TN Note Dropper",   r"C:\Vst\TN Note Dropper.vst3",   is_fx=False)
-    test_load_and_state("TN Mite",           r"C:\Vst\TN Mite.vst3",           is_fx=False)
-    test_load_and_state("TN Morphling",      r"C:\Vst\TN Morphling.vst3",      is_fx=True)
-    test_load_and_state("TN Morphling Synth",r"C:\Vst\TN Morphling Synth.vst3",is_fx=False)
+    test_load_and_state("TN Note Dropper",    r"C:\Vst\TN Note Dropper.vst3",    is_fx=False)
+    test_load_and_state("TN Mite",            r"C:\Vst\TN Mite.vst3",            is_fx=False)
+    test_load_and_state("TN Morphling",       r"C:\Vst\TN Morphling.vst3",       is_fx=True)
+    test_load_and_state("TN Morphling Synth", r"C:\Vst\TN Morphling Synth.vst3", is_fx=False)
+    test_load_and_state("TN Auto Strum",      r"C:\Vst\TN Auto Strum.vst3",      is_fx=False)
+    test_load_and_state("TN Attack Override", r"C:\Vst\TN Attack Override.vst3", is_fx=False)
     test_note_dropper_midi_chain()
     test_mite_midi()
-    print("\nALL 4 VST3 PLUGINS PASSED HEADLESS VERIFICATION!")
+    print("\nALL 6 VST3 PLUGINS PASSED HEADLESS VERIFICATION!")

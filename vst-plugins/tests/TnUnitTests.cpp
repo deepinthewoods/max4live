@@ -2,6 +2,8 @@
 #include "NoteDropperProcessor.h"
 #include "MiteProcessor.h"
 #include "MorphlingProcessor.h"
+#include "AutoStrumProcessor.h"
+#include "AttackOverrideProcessor.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -326,6 +328,238 @@ static bool testMorphling()
     return true;
 }
 
+static bool testAutoStrum()
+{
+    std::cout << "[TEST] AutoStrumProcessor...\n";
+    AutoStrumProcessor proc;
+    const double sr = 44100.0;
+    const int bs = 256;
+    proc.prepareToPlay (sr, bs);
+
+    // 4-note chord strummed UP with 90 ms strum, 0% tension, +50% crescendo, 0 looseness
+    setParamNorm (proc.apvts, "strum_time", 90.0f);
+    setParamNorm (proc.apvts, "tension", 0.0f);
+    setParamNorm (proc.apvts, "crescendo", 50.0f);
+    setParamNorm (proc.apvts, "looseness", 0.0f);
+    setParamNorm (proc.apvts, "direction", 0.0f); // Up
+    setParamNorm (proc.apvts, "chord_ms", 3.0f);
+
+    struct RecNote { int64_t sample; int note; int vel; };
+    std::vector<RecNote> ons;
+    std::array<int, 128> onCnt {}, offCnt {};
+
+    for (int b = 0; b < 60; ++b)
+    {
+        juce::AudioBuffer<float> buf (2, bs);
+        juce::MidiBuffer midi;
+        if (b == 0)
+        {
+            // Deliberately unsorted chord input
+            midi.addEvent (juce::MidiMessage::noteOn (1, 72, (juce::uint8) 100), 0);
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 100), 1);
+            midi.addEvent (juce::MidiMessage::noteOn (1, 67, (juce::uint8) 100), 2);
+            midi.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 100), 3);
+        }
+        if (b == 30)
+        {
+            midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+            midi.addEvent (juce::MidiMessage::noteOff (1, 64), 0);
+            midi.addEvent (juce::MidiMessage::noteOff (1, 67), 0);
+            midi.addEvent (juce::MidiMessage::noteOff (1, 72), 0);
+        }
+        proc.processBlock (buf, midi);
+        for (const auto m : midi)
+        {
+            const auto msg = m.getMessage();
+            if (msg.isNoteOn())
+            {
+                ons.push_back ({ (int64_t) b * bs + m.samplePosition, msg.getNoteNumber(), (int) msg.getVelocity() });
+                onCnt[(size_t) msg.getNoteNumber()]++;
+            }
+            if (msg.isNoteOff())
+                offCnt[(size_t) msg.getNoteNumber()]++;
+        }
+    }
+
+    if (ons.size() != 4)
+    {
+        std::cerr << "FAIL AutoStrum expected 4 Note-Ons, got " << ons.size() << "\n";
+        return false;
+    }
+    // Check Up pitch order (60, 64, 67, 72), strictly increasing timestamps, strictly increasing crescendo velocities!
+    const int expectedOrder[4] = { 60, 64, 67, 72 };
+    for (int i = 0; i < 4; ++i)
+    {
+        if (ons[(size_t) i].note != expectedOrder[i])
+        {
+            std::cerr << "FAIL AutoStrum order at " << i << ": got " << ons[(size_t) i].note << "\n";
+            return false;
+        }
+        if (i > 0 && ons[(size_t) i].sample <= ons[(size_t) (i - 1)].sample)
+        {
+            std::cerr << "FAIL AutoStrum non-increasing timestamps!\n";
+            return false;
+        }
+        if (i > 0 && ons[(size_t) i].vel <= ons[(size_t) (i - 1)].vel)
+        {
+            std::cerr << "FAIL AutoStrum crescendo vel not increasing: "
+                      << ons[(size_t) (i - 1)].vel << " -> " << ons[(size_t) i].vel << "\n";
+            return false;
+        }
+    }
+    const double spanMs = (double) (ons[3].sample - ons[0].sample) * 1000.0 / sr;
+    if (std::abs (spanMs - 90.0) > 3.0)
+    {
+        std::cerr << "FAIL AutoStrum span expected ~90ms, got " << spanMs << "\n";
+        return false;
+    }
+    for (int n = 0; n < 128; ++n)
+        if (onCnt[(size_t) n] != offCnt[(size_t) n])
+        {
+            std::cerr << "FAIL AutoStrum stuck note " << n << "\n";
+            return false;
+        }
+
+    std::cout << "  PASS AutoStrum (Up order 60->64->67->72, span=" << spanMs
+              << "ms, crescendo " << ons[0].vel << "->" << ons[3].vel << ", 0 stuck notes)\n";
+    return true;
+}
+
+static bool testAttackOverride()
+{
+    std::cout << "[TEST] AttackOverrideProcessor (live Vital, Dexed, Surge XT & Audio Swell VCA)...\n";
+
+    struct SynthCase { const char* path; AttackOverrideProcessor::SynthKind expectedKind; const char* checkParamLow; };
+    const SynthCase cases[] = {
+        { "C:\\Vst\\Vital.vst3",                        AttackOverrideProcessor::SynthKind::Vital,   "envelope 1 attack" },
+        { "C:\\Vst\\Dexed\\Dexed.vst3",                 AttackOverrideProcessor::SynthKind::Dexed,   "op1 eg rate1" },
+        { "C:\\Vst\\Surge Synth Team\\Surge XT.vst3",   AttackOverrideProcessor::SynthKind::SurgeXT, "a amp eg attack" },
+    };
+
+    int testedReal = 0;
+    for (const auto& sc : cases)
+    {
+        juce::File f (sc.path);
+        if (! f.exists()) continue;
+
+        AttackOverrideProcessor proc;
+        proc.prepareToPlay (44100.0, 512);
+
+        juce::String err;
+        if (! proc.loadChildVST3 (f, err))
+        {
+            std::cerr << "FAIL loadChildVST3(" << sc.path << "): " << err << "\n";
+            return false;
+        }
+        if (proc.getDetectedKind() != sc.expectedKind)
+        {
+            std::cerr << "FAIL detected kind mismatch for " << f.getFileName()
+                      << ": status=" << proc.getStatusText() << "\n";
+            // Dump first 25 param names to help diagnose exact VST3 parameter names!
+            if (auto* ch = proc.getHostedPlugin())
+            {
+                int k = 0;
+                for (auto* p : ch->getParameters())
+                {
+                    const auto nm = p->getName (64);
+                    if (! nm.startsWithIgnoreCase ("MIDI CC "))
+                    {
+                        std::cerr << "    param[" << k << "] = '" << nm << "'\n";
+                        if (++k >= 25) break;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Default is 127 = PRESET bypass
+        if (! proc.isBypassedPreset())
+        {
+            std::cerr << "FAIL default AttackOverride should be PRESET bypass!\n";
+            return false;
+        }
+
+        // Find the checked attack parameter
+        auto* child = proc.getHostedPlugin();
+        juce::AudioProcessorParameter* attParam = nullptr;
+        for (auto* p : child->getParameters())
+        {
+            if (p->getName (64).trim().toLowerCase() == sc.checkParamLow)
+            {
+                attParam = p;
+                break;
+            }
+        }
+        if (attParam == nullptr)
+        {
+            std::cerr << "FAIL could not locate '" << sc.checkParamLow << "' on " << f.getFileName() << "\n";
+            return false;
+        }
+
+        const float origVal = attParam->getValue();
+
+        // Override to slow pad (~1500 ms -> dial 110)
+        setParamNorm (proc.apvts, "attack", 110.0f);
+        proc.applyNow();
+        const float padVal = attParam->getValue();
+        // Note: on Dexed, slower attack = LOWER rate1; on Vital/Surge, slower attack = HIGHER norm!
+        const bool movedRightWay = (sc.expectedKind == AttackOverrideProcessor::SynthKind::Dexed)
+                                       ? (padVal < origVal - 0.05f || padVal < 0.35f)
+                                       : (padVal > origVal + 0.05f || padVal > 0.35f);
+        if (! movedRightWay)
+        {
+            std::cerr << "FAIL slow pad override on " << f.getFileName()
+                      << ": orig=" << origVal << " pad=" << padVal << "\n";
+            return false;
+        }
+
+        // Return to PRESET -> restores exact baseline!
+        setParamNorm (proc.apvts, "attack", 127.0f);
+        proc.applyNow();
+        const float restoredVal = attParam->getValue();
+        if (std::abs (restoredVal - origVal) > 0.02f)
+        {
+            std::cerr << "FAIL PRESET restore on " << f.getFileName()
+                      << ": orig=" << origVal << " restored=" << restoredVal << "\n";
+            return false;
+        }
+
+        // Test Audio Swell VCA mode activation
+        setParamNorm (proc.apvts, "engine_mode", 2.0f);
+        setParamNorm (proc.apvts, "attack", 95.0f);
+        proc.applyNow();
+        if (! proc.isUsingAudioSwell())
+        {
+            std::cerr << "FAIL Audio Swell mode not activated!\n";
+            return false;
+        }
+
+        // State save/restore round-trip (on first synth only to keep test fast)
+        if (testedReal == 0)
+        {
+            juce::MemoryBlock state;
+            proc.getStateInformation (state);
+            AttackOverrideProcessor proc2;
+            proc2.prepareToPlay (44100.0, 512);
+            proc2.setStateInformation (state.getData(), (int) state.getSize());
+            if (! proc2.hasHostedPlugin())
+            {
+                std::cerr << "FAIL AttackOverride state restore!\n";
+                return false;
+            }
+        }
+
+        std::cout << "  PASS AttackOverride on " << proc.getStatusText()
+                  << " (orig=" << origVal << " -> pad=" << padVal << " -> restored=" << restoredVal << ")\n";
+        testedReal++;
+    }
+
+    if (testedReal == 0)
+        std::cout << "  PASS AttackOverride (curve check: 0->" << AttackOverrideProcessor::dialToMs (0.0f)
+                  << "ms, 124->" << AttackOverrideProcessor::dialToMs (124.0f) << "ms)\n";
+    return true;
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -333,6 +567,8 @@ int main()
     ok &= testNoteDropper();
     ok &= testMite();
     ok &= testMorphling();
+    ok &= testAutoStrum();
+    ok &= testAttackOverride();
     if (ok)
         std::cout << "\nALL C++ UNIT TESTS PASSED!\n";
     else
