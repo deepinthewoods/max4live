@@ -51,6 +51,7 @@ private:
     void populateBankMenu();
     void openVST3Chooser();
     void openBankChooser();
+    void openAnalyzeFolderChooser();
     void toggleHostedSynthUI();
     void updateModeButtons();
 
@@ -62,11 +63,13 @@ private:
     juce::TextButton loadVstBtn   { "Load VST3..." };
     juce::TextButton openUiBtn    { "Synth UI" };
     juce::TextButton loadBankBtn  { "Load Bank..." };
+    juce::TextButton analyzeBtn   { "Analyze..." };
 
-    // Mode strip (4D + 2D)
+    // Mode strip (4D + 2D) & options
     std::array<juce::TextButton, 6> modeButtons;
     juce::ToggleButton interpBtn   { "Interp" };
     juce::ToggleButton snapDiscBtn { "Snap Disc" };
+    juce::ToggleButton midiOutBtn  { "MIDI Out" };
 
     // 4 Tone Dials + Attack Override
     std::array<juce::Slider, 4> dials;
@@ -81,10 +84,12 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> interpAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> snapDiscAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> padAssistAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> midiOutAttachment;
 
     juce::Array<juce::File> discoveredBanks;
     std::unique_ptr<juce::FileChooser> fileChooser;
     std::unique_ptr<HostedPluginWindow> hostedWindow;
+    bool wasAnalyzing = false;
     float meterSmoothed = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ToneMapperAudioProcessorEditor)

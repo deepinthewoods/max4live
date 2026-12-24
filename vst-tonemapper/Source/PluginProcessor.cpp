@@ -12,10 +12,11 @@ ToneMapperAudioProcessor::ToneMapperAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
+    // Strictly VST3 hosting only (zero VST2 SDK)
     formatManager.addFormat (std::make_unique<juce::VST3PluginFormat>());
     oscConnected = oscSender.connect ("127.0.0.1", 53280);
 
-    for (const char* pid : { "d1", "d2", "d3", "d4", "mode", "interp", "snap_disc", "attack", "pad_assist" })
+    for (const char* pid : { "d1", "d2", "d3", "d4", "mode", "interp", "snap_disc", "attack", "pad_assist", "midi_out" })
         apvts.addParameterListener (pid, this);
 
     // Auto-load a clean open bank on startup if present
@@ -40,7 +41,12 @@ ToneMapperAudioProcessor::ToneMapperAudioProcessor()
 ToneMapperAudioProcessor::~ToneMapperAudioProcessor()
 {
     stopTimer();
-    for (const char* pid : { "d1", "d2", "d3", "d4", "mode", "interp", "snap_disc", "attack", "pad_assist" })
+    if (analyzerProc != nullptr)
+    {
+        analyzerProc->kill();
+        analyzerProc.reset();
+    }
+    for (const char* pid : { "d1", "d2", "d3", "d4", "mode", "interp", "snap_disc", "attack", "pad_assist", "midi_out" })
         apvts.removeParameterListener (pid, this);
     unloadChildVST3();
 }
@@ -66,6 +72,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ToneMapperAudioProcessor::cr
         juce::ParameterID { "attack", 1 }, "Attack Override",
         juce::NormalisableRange<float> (0.0f, 127.0f, 0.1f), 127.0f));
     params.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "pad_assist", 1 }, "Pad Assist", true));
+    params.push_back (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "midi_out", 1 }, "MIDI Out CC", false));
 
     return { params.begin(), params.end() };
 }
@@ -85,10 +92,42 @@ juce::String ToneMapperAudioProcessor::formatAttackReadout (float raw0to127)
     return juce::String (ms / 1000.0f, 2) + " s";
 }
 
-void ToneMapperAudioProcessor::parameterChanged (const juce::String& parameterID, float)
+void ToneMapperAudioProcessor::queueMidiOutCC (int ccNumber, int value0to127)
 {
+    if (apvts.getRawParameterValue ("midi_out")->load (std::memory_order_relaxed) < 0.5f)
+        return;
+    const juce::SpinLock::ScopedLockType sl (midiOutLock);
+    pendingMidiOut.addEvent (juce::MidiMessage::controllerEvent (1, ccNumber, juce::jlimit (0, 127, value0to127)), 0);
+}
+
+void ToneMapperAudioProcessor::queueMidiOutProgram (int presetIndex)
+{
+    if (apvts.getRawParameterValue ("midi_out")->load (std::memory_order_relaxed) < 0.5f)
+        return;
+    int idx = juce::jlimit (0, 16383, presetIndex);
+    int bankLsb = (idx >> 7) & 0x7f;
+    int prog    = idx & 0x7f;
+    const juce::SpinLock::ScopedLockType sl (midiOutLock);
+    pendingMidiOut.addEvent (juce::MidiMessage::controllerEvent (1, 0, 0), 0);
+    pendingMidiOut.addEvent (juce::MidiMessage::controllerEvent (1, 32, bankLsb), 0);
+    pendingMidiOut.addEvent (juce::MidiMessage::programChange (1, prog), 0);
+}
+
+void ToneMapperAudioProcessor::parameterChanged (const juce::String& parameterID, float newValue)
+{
+    if (parameterID == "midi_out")
+    {
+        if (newValue > 0.5f)
+        {
+            toneMapForce.store (true, std::memory_order_relaxed);
+            toneMapDirty.store (true, std::memory_order_relaxed);
+        }
+        return;
+    }
     if (parameterID == "attack" || parameterID == "pad_assist")
     {
+        if (parameterID == "attack")
+            queueMidiOutCC (24, juce::roundToInt (newValue));
         attackDirty.store (true, std::memory_order_relaxed);
         return;
     }
@@ -98,14 +137,19 @@ void ToneMapperAudioProcessor::parameterChanged (const juce::String& parameterID
         toneMapDirty.store (true, std::memory_order_relaxed);
         return;
     }
-    if ((parameterID == "d3" || parameterID == "d4") && isActiveMode2D())
-        return;
+    if (parameterID == "d1") queueMidiOutCC (20, juce::roundToInt (newValue * 127.0f));
+    else if (parameterID == "d2") queueMidiOutCC (21, juce::roundToInt (newValue * 127.0f));
+    else if (parameterID == "d3") { if (isActiveMode2D()) return; queueMidiOutCC (22, juce::roundToInt (newValue * 127.0f)); }
+    else if (parameterID == "d4") { if (isActiveMode2D()) return; queueMidiOutCC (23, juce::roundToInt (newValue * 127.0f)); }
 
     toneMapDirty.store (true, std::memory_order_relaxed);
 }
 
 void ToneMapperAudioProcessor::timerCallback()
 {
+    if (analyzerRunning)
+        pollAnalyzerProcess();
+
     if (toneMapDirty.exchange (false, std::memory_order_relaxed))
     {
         bool force = toneMapForce.exchange (false, std::memory_order_relaxed);
@@ -152,6 +196,16 @@ void ToneMapperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
 
+    // Flush any queued MIDI Out CC / Program Change messages (always keeps incoming MIDI notes intact!)
+    {
+        const juce::SpinLock::ScopedTryLockType ml (midiOutLock);
+        if (ml.isLocked() && ! pendingMidiOut.isEmpty())
+        {
+            midiMessages.addEvents (pendingMidiOut, 0, -1, 0);
+            pendingMidiOut.clear();
+        }
+    }
+
     // Detect MIDI Note-On for built-in Latch-safe Attack Override onset swell VCA
     const float attRaw = apvts.getRawParameterValue ("attack")->load (std::memory_order_relaxed);
     const bool swellActive = (attRaw < kPresetBypassThresh);
@@ -178,13 +232,22 @@ void ToneMapperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     }
     samplesSinceLastOnset = std::min (samplesSinceLastOnset + buffer.getNumSamples(), (int) (currentSampleRate * 10.0));
 
-    // Process hosted child VST3 synth
+    // Process hosted child VST3 synth (pass a copy of MIDI if MIDI Out is enabled so DAW still receives MIDI thru!)
+    const bool midiOutMode = apvts.getRawParameterValue ("midi_out")->load (std::memory_order_relaxed) > 0.5f;
     {
         const juce::SpinLock::ScopedTryLockType tl (hostLock);
         if (tl.isLocked() && hostedPlugin != nullptr)
         {
             hostedPlugin->setPlayHead (getPlayHead());
-            hostedPlugin->processBlock (buffer, midiMessages);
+            if (midiOutMode)
+            {
+                juce::MidiBuffer childMidi (midiMessages);
+                hostedPlugin->processBlock (buffer, childMidi);
+            }
+            else
+            {
+                hostedPlugin->processBlock (buffer, midiMessages);
+            }
         }
     }
 
@@ -231,7 +294,6 @@ void ToneMapperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         }
     }
 
-    // Peak meter for UI
     float pk = 0.0f;
     for (int ch = 0; ch < numCh; ++ch)
         pk = std::max (pk, buffer.getMagnitude (ch, 0, numSamples));
@@ -307,6 +369,9 @@ bool ToneMapperAudioProcessor::loadChildVST3 (const juce::File& vst3File, juce::
                                 currentSampleRate, currentBlockSize);
     inst->prepareToPlay (currentSampleRate, currentBlockSize);
 
+    // Capture exact VC2! / <IComponent> baseline for lossless Vital / Surge XT / UJAM / .vstpreset injection!
+    vst3Loader.captureBaseline (*inst);
+
     {
         const juce::SpinLock::ScopedLockType sl (hostLock);
         hostedPlugin = std::move (inst);
@@ -316,7 +381,6 @@ bool ToneMapperAudioProcessor::loadChildVST3 (const juce::File& vst3File, juce::
     hostedSynthPath = vst3File.getFullPathName();
     bindHostedParameters();
 
-    // Auto-match a matching bank if available
     auto banks = scanAvailableBanks();
     auto lowName = hostedSynthName.toLowerCase();
     for (const auto& bf : banks)
@@ -326,14 +390,20 @@ bool ToneMapperAudioProcessor::loadChildVST3 (const juce::File& vst3File, juce::
             || (lowName.contains ("surge") && bLow.contains ("surgext"))
             || (lowName.contains ("vital") && bLow.contains ("vital_all"))
             || (lowName.contains ("braaass") && bLow.contains ("se_braaass"))
-            || (lowName.contains ("striiiings") && bLow.contains ("se_striiiings")))
+            || (lowName.contains ("striiiings") && bLow.contains ("se_striiiings"))
+            || (lowName.contains ("dandy") && bLow.contains ("vb_dandy"))
+            || (lowName.contains ("mellow") && bLow.contains ("vb_mellow"))
+            || (lowName.contains ("amber") && bLow.contains ("vg_amber2"))
+            || (lowName.contains ("sparkle") && bLow.contains ("vg_sparkle2")))
         {
             loadBankFile (bf);
             break;
         }
     }
 
-    statusText = "Hosted: " + hostedSynthName + " (" + juce::String ((int) boundBankParams.size()) + " bound params)";
+    statusText = "Hosted VST3: " + hostedSynthName
+               + (vst3Loader.hasBaseline() ? " (Lossless State Ready)" : "")
+               + (boundBankParams.empty() ? "" : (" [" + juce::String ((int) boundBankParams.size()) + "p]"));
     toneMapForce.store (true, std::memory_order_relaxed);
     toneMapDirty.store (true, std::memory_order_relaxed);
     return true;
@@ -344,9 +414,96 @@ void ToneMapperAudioProcessor::unloadChildVST3()
     const juce::SpinLock::ScopedLockType sl (hostLock);
     boundBankParams.clear();
     hostedParamByName.clear();
+    vst3Loader.clear();
     hostedPlugin.reset();
     hostedSynthName.clear();
     hostedSynthPath.clear();
+}
+
+bool ToneMapperAudioProcessor::startAnalyzeFolder (const juce::File& presetFolder, juce::String& errorOut)
+{
+    if (analyzerRunning)
+    {
+        errorOut = "Analyzer is already running!";
+        return false;
+    }
+    if (hostedSynthPath.isEmpty())
+    {
+        errorOut = "Load a VST3 synth first so the analyzer knows which instrument to render.";
+        return false;
+    }
+    if (! presetFolder.isDirectory())
+    {
+        errorOut = "Selected folder does not exist.";
+        return false;
+    }
+
+    juce::File script ("C:/Users/gubernetic/Documents/Ableton/desktop composing/vst-tonemapper/analyzer/analyze_vst3_folder.py");
+    if (! script.existsAsFile())
+    {
+        errorOut = "Analyzer script not found at " + script.getFullPathName();
+        return false;
+    }
+
+    auto safeSynth = hostedSynthName.retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-");
+    auto safeDir   = presetFolder.getFileName().retainCharacters ("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-");
+    if (safeSynth.isEmpty()) safeSynth = "CustomVST3";
+    if (safeDir.isEmpty())   safeDir   = "Bank";
+    analyzerOutJson = getDefaultBanksDirectory().getChildFile (safeSynth + "_" + safeDir + "_tonemap.json");
+
+    juce::StringArray args;
+    args.add ("uv");
+    args.add ("run");
+    args.add ("--python"); args.add ("3.12");
+    args.add ("--with"); args.add ("dawdreamer");
+    args.add ("--with"); args.add ("numpy");
+    args.add ("--with"); args.add ("scipy");
+    args.add ("--with"); args.add ("librosa");
+    args.add ("--with"); args.add ("scikit-learn");
+    args.add ("--with"); args.add ("umap-learn");
+    args.add ("python");
+    args.add ("-u");
+    args.add (script.getFullPathName());
+    args.add ("--vst3");    args.add (hostedSynthPath);
+    args.add ("--presets"); args.add (presetFolder.getFullPathName());
+    args.add ("--out");     args.add (analyzerOutJson.getFullPathName());
+
+    analyzerProc = std::make_unique<juce::ChildProcess>();
+    if (! analyzerProc->start (args))
+    {
+        analyzerProc.reset();
+        errorOut = "Could not launch uv/python analyzer process.";
+        return false;
+    }
+
+    analyzerRunning = true;
+    statusText = "Analyzing '" + presetFolder.getFileName() + "' with " + hostedSynthName + "...";
+    return true;
+}
+
+void ToneMapperAudioProcessor::pollAnalyzerProcess()
+{
+    if (analyzerProc == nullptr)
+    {
+        analyzerRunning = false;
+        return;
+    }
+    if (! analyzerProc->isRunning())
+    {
+        auto code = analyzerProc->getExitCode();
+        analyzerProc.reset();
+        analyzerRunning = false;
+        if (code == 0 && analyzerOutJson.existsAsFile())
+        {
+            loadBankFile (analyzerOutJson);
+            statusText = "Analyzed & loaded: " + analyzerOutJson.getFileName()
+                       + " (" + juce::String ((int) bank.presets.size()) + " presets)";
+        }
+        else
+        {
+            statusText = "Analyzer finished with exit code " + juce::String ((int) code);
+        }
+    }
 }
 
 void ToneMapperAudioProcessor::bindHostedParameters()
@@ -416,14 +573,31 @@ void ToneMapperAudioProcessor::applyToneMap (bool force)
     statusText = res.statusText;
     const auto& anchor = bank.presets[(size_t) res.anchorIdx];
 
-    if (bank.recallMode == "surge_osc")
+    // Emit MIDI Program Change + Bank Select if MIDI Out mode is active
+    queueMidiOutProgram (res.anchorIdx);
+
+    // 1. Direct lossless child VST3 state injection (Vital .vital/.fxp, Surge XT .fxp, UJAM .fxb/.patch, .vstpreset)
+    if (bank.recallMode != "params")
     {
-        if (oscConnected && anchor.path.isNotEmpty())
+        if (hostedPlugin != nullptr && anchor.path.isNotEmpty())
+        {
+            bool injected = vst3Loader.applyPresetFile (
+                *hostedPlugin, hostedSynthName, bank.recallMode, juce::File (anchor.path));
+            if (injected)
+            {
+                if (apvts.getRawParameterValue ("attack")->load() < kPresetBypassThresh)
+                    applyAttackOverride();
+                return;
+            }
+        }
+        // Fallback: external Surge XT via UDP OSC when Surge XT isn't hosted inside Tone Mapper
+        if (bank.recallMode == "surge_osc" && oscConnected && anchor.path.isNotEmpty())
             oscSender.send ("/patch/load", anchor.path);
         return;
     }
 
-    if (bank.recallMode == "params" && hostedPlugin != nullptr && ! boundBankParams.empty())
+    // 2. Direct parameter-mapped recall & Topology-Aware IDW interpolation (Dexed, etc.)
+    if (hostedPlugin != nullptr && ! boundBankParams.empty())
     {
         for (const auto& bp : boundBankParams)
         {
@@ -442,7 +616,6 @@ void ToneMapperAudioProcessor::applyToneMap (bool force)
             }
             param->setValue (juce::jlimit (0.0f, 1.0f, outVal));
         }
-        // Re-apply Attack Override if active
         if (apvts.getRawParameterValue ("attack")->load() < kPresetBypassThresh)
             applyAttackOverride();
     }
@@ -454,8 +627,7 @@ void ToneMapperAudioProcessor::applyAttackOverride()
     float raw = apvts.getRawParameterValue ("attack")->load();
     if (raw >= kPresetBypassThresh)
     {
-        // Re-apply current preset to restore exact original synth envelope!
-        if (bank.recallMode == "params" && currentPresetIdx >= 0)
+        if (currentPresetIdx >= 0)
             applyToneMap (true);
         return;
     }
@@ -463,7 +635,6 @@ void ToneMapperAudioProcessor::applyAttackOverride()
     float ms = attackDialToMs (raw);
     auto lowName = hostedSynthName.toLowerCase();
 
-    // Direct Dexed FM calibrated rate override (carrier-safe via R = 89.6 - 19.93*log10(ms))
     if (lowName.contains ("dexed"))
     {
         float r1 = (ms <= 2.0f) ? 1.0f : juce::jlimit (17.0f, 99.0f, 89.6f - 19.93f * std::log10 (ms)) / 99.0f;
@@ -482,8 +653,6 @@ void ToneMapperAudioProcessor::applyAttackOverride()
         if (auto it = hostedParamByName.find ("envelope 1 attack power"); it != hostedParamByName.end())
             it->second->setValue (0.5f);
     }
-    // Note: For sample-based/UJAM/any VST3 without raw amp attack, processBlock()'s quadratic
-    // onset-swell VCA automatically shapes the attack smoothly with zero latency!
 }
 
 void ToneMapperAudioProcessor::getStateInformation (juce::MemoryBlock& destData)

@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_osc/juce_osc.h>
 #include "ToneMapBank.h"
+#include "Vst3PresetLoader.h"
 #include <atomic>
 #include <memory>
 #include <unordered_map>
@@ -49,6 +50,10 @@ public:
     juce::String getHostedSynthName() const { return hostedSynthName; }
     juce::String getHostedSynthPath() const { return hostedSynthPath; }
 
+    // Offline folder analyzer launcher (spawns analyze_vst3_folder.py and hot-loads resulting bank!)
+    bool startAnalyzeFolder (const juce::File& presetFolder, juce::String& errorOut);
+    bool isAnalyzing() const { return analyzerRunning; }
+
     const tonemap::ToneMapBank& getBank() const { return bank; }
     juce::String getStatusText() const { return statusText; }
     std::array<juce::String, 4> getActiveAxisLabels() const;
@@ -69,24 +74,37 @@ private:
     void bindHostedParameters();
     void applyToneMap (bool force);
     void applyAttackOverride();
+    void pollAnalyzerProcess();
 
     tonemap::ToneMapBank bank;
     juce::String loadedBankPath;
     int currentPresetIdx = -1;
-    juce::String statusText { "Load a VST3 synth and a Tone Map bank (.json)" };
+    juce::String statusText { "Load a VST3 synth (or enable MIDI Out) and pick a Tone Map bank" };
 
-    // Child VST3 host
+    // Pure-VST3 child host + lossless state injector (zero VST2!)
     juce::AudioPluginFormatManager formatManager;
     juce::SpinLock hostLock;
     std::unique_ptr<juce::AudioPluginInstance> hostedPlugin;
+    tonemap::Vst3PresetLoader vst3Loader;
     juce::String hostedSynthName;
     juce::String hostedSynthPath;
     std::unordered_map<std::string, juce::AudioProcessorParameter*> hostedParamByName;
     std::vector<std::pair<int, juce::AudioProcessorParameter*>> boundBankParams;
 
-    // Surge XT UDP OSC sender (127.0.0.1:53280)
+    // Surge XT UDP OSC fallback (only used when Surge XT is external / not hosted inside Tone Mapper)
     juce::OSCSender oscSender;
     bool oscConnected = false;
+
+    // MIDI Out / CC-only mode pending message queue (message thread -> audio thread via SpinLock)
+    juce::SpinLock midiOutLock;
+    juce::MidiBuffer pendingMidiOut;
+    void queueMidiOutCC (int ccNumber, int value0to127);
+    void queueMidiOutProgram (int presetIndex);
+
+    // Offline folder analyzer background process
+    std::unique_ptr<juce::ChildProcess> analyzerProc;
+    juce::File analyzerOutJson;
+    bool analyzerRunning = false;
 
     // Audio-thread onset swell VCA for universal Attack Override
     double currentSampleRate = 44100.0;
