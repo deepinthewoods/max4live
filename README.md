@@ -4,7 +4,7 @@ Max for Live devices, JavaScript engines, and offline synth tone-mapping / envel
 
 ## Folder Structure
 
-- **Root (`/`)**: Core live-performance & MIDI/audio Max for Live devices (`[TN] Dial Follower`, `[TN] Instrument Rack Power Manager`, `[TN] Note Dropper`, `[TN] Mite`, `[TN] Auto Strum`, `[TN] Morphling`, `[TN] Loop Ender`, `[TN] Arm Selected Track`, ping-pong pitch tools, etc.).
+- **Root (`/`)**: Core live-performance & MIDI/audio Max for Live devices (`[TN] Dial Follower`, `[TN] Instrument Rack Power Manager`, `[TN] Note Dropper`, `[TN] Mite`, `[TN] Auto Strum`, `[TN] Morphling`, `[TN] Loop Ender`, `[TN] Arm Selected Track`, etc.).
 - **`desktop-composing/`**: In-place PresetSwapper, UJAM background stepper, Molecular LCD rewrite, and desktop composing workflow scripts.
 - **`tone-mapper/`**: Standalone **4D Multi-Mode Synth Preset Tone Mapper** + lossless VST2 hosts + mapping & interpolation experiments.
 - **`attack-override/`**: Universal **Synth-Aware Attack Override** (`[TN] Attack Override.amxd`) with acoustically calibrated envelope curves and Pad Assist.
@@ -48,3 +48,12 @@ Proprietary / commercial / mixed-provenance banks (Ableton Operator, UJAM instru
   - **Operator & Dexed (FM)**: Carrier-only envelope override across all 11 Operator / 32 DX7 algorithms, exponential-dB Pad Assist knee (`16/16` pluck-to-pad survival on Dexed), and fast-side modulator speedup.
   - **Synth1, Surge XT & Vital**: Acoustically calibrated curves (`norm = 0.0785 + 0.2096·log10(ms)` on Synth1, `32·norm^4` + linear attack power on Vital) + Filter-Closed Pluck Fix (`16/16` survival at `1500 ms` on Synth1).
   - **UJAM Hosts**: Built-in Latch-safe onset-triggered quadratic audio swell VCA (`1.0` bit-exact transparent pass-through in `PRESET` mode).
+
+---
+
+## Deprecated / Superseded Experiments
+
+The following files in the root folder are archived experiments and should not be used for new projects or VST ports:
+- **Ping Pong Pitch & Retune Sampler** (`[TN] pingpongpitch.amxd`, `[TN] Ping Pong Pitch Preparer.amxd`, `pingpong.js`, `TN retune pitch sampler.amxd`, `bufferrec2.amxd`) — deprecated audio-capture experiments.
+- **Early Morphling Prototype** (`vst_param_morpher.js`) — superseded by `[TN] Morphling.amxd` (`morpher.js`) and `TN Morphling.vst3` / `TN Morphling Synth.vst3`.
+- **Early Probability Gate / Sequencer** (`Prob Gate Seq controllable 4.amxd`, `[MM4L] Probability Gate 1.3 seeded.amxd`) — superseded by `[TN] Mite.amxd` (`TN Mite.vst3`) and `[TN] Note Dropper.amxd` (`TN Note Dropper.vst3`).

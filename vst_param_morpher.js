@@ -1,3 +1,4 @@
+// DEPRECATED: Early 3-slot morpher prototype, superseded by [TN] Morphling.amxd (morpher.js) & TN Morphling.vst3
 autowatch = 1;
 
 /*

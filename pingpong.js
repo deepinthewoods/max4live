@@ -1,3 +1,4 @@
+// DEPRECATED: Archived ping-pong pitch experiment (no longer maintained)
 autowatch = 1;
 inlets = 1;
 outlets = 1;
