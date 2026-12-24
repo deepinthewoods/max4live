@@ -3,6 +3,13 @@ __pycache__/
 *.py[cod]
 .venv/
 
+# C++ / CMake build artefacts
+vst-tonemapper/build/
+*.obj
+*.pdb
+*.lib
+*.exp
+
 # Audio renders, archives, synth binaries & raw presets (never commit!)
 *.wav
 *.flac
