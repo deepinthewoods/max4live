@@ -31,7 +31,11 @@ target_sources(TNVocalSampler PRIVATE
     Source/PluginEditor.cpp
 )
 
-target_include_directories(TNVocalSampler PRIVATE Source)
+target_include_directories(TNVocalSampler PRIVATE
+    Source
+    Source/third_party/signalsmith-stretch
+    Source/third_party/signalsmith-stretch/signalsmith-linear/include
+)
 
 target_compile_definitions(TNVocalSampler PUBLIC
     JUCE_WEB_BROWSER=0
@@ -58,7 +62,11 @@ target_sources(VocalSamplerTests PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
 )
-target_include_directories(VocalSamplerTests PRIVATE Source)
+target_include_directories(VocalSamplerTests PRIVATE
+    Source
+    Source/third_party/signalsmith-stretch
+    Source/third_party/signalsmith-stretch/signalsmith-linear/include
+)
 target_compile_definitions(VocalSamplerTests PRIVATE
     TN_BUILDING_UNIT_TESTS=1
     JucePlugin_Name="TN Vocal Sampler"

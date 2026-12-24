@@ -19,9 +19,10 @@ TNVocalSamplerProcessor::TNVocalSamplerProcessor()
     }
 
     masterBuffer.prepare (44100.0);
+    for (auto& v : voices) v.prepare (44100.0, 512);
 
     for (auto* id : { "start", "pitch_rank", "algo", "gate_db", "slot", "freeze_trig",
-                      "skip_silence", "snap_onsets", "auto_tune" })
+                      "skip_silence", "snap_onsets", "snap_pitch" })
         apvts.addParameterListener (id, this);
 
     startThread (juce::Thread::Priority::normal);
@@ -34,7 +35,7 @@ TNVocalSamplerProcessor::~TNVocalSamplerProcessor()
     stopThread (2000);
 
     for (auto* id : { "start", "pitch_rank", "algo", "gate_db", "slot", "freeze_trig",
-                      "skip_silence", "snap_onsets", "auto_tune" })
+                      "skip_silence", "snap_onsets", "snap_pitch" })
         apvts.removeParameterListener (id, this);
 }
 
@@ -55,6 +56,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout TNVocalSamplerProcessor::cre
         juce::StringArray { "pYIN (Vocal)", "YIN-FFT (Fast)", "MPM (McLeod)",
                             "HPS (Harmonic)", "SpecACF (Cepstral)" }, 0));
 
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "pitch_mode", 1 }, "Pitch Mode",
+        juce::StringArray { "Varispeed", "Vocal PSOLA", "Stretch (Pro)", "Granular" }, 0));
+
+    params.push_back (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "play_mode", 1 }, "Play Mode",
+        juce::StringArray { "Chromatic", "Slice (Gaps)" }, 0));
+
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "gate_db", 1 }, "Gate Thresh",
         juce::NormalisableRange<float> (-60.0f, -6.0f, 0.5f), -40.0f,
@@ -74,10 +83,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout TNVocalSamplerProcessor::cre
         juce::ParameterID { "snap_onsets", 1 }, "Snap Onsets", false));
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID { "auto_tune", 1 }, "Auto-Tune Root", true));
+        juce::ParameterID { "snap_pitch", 1 }, "Snap Pitch", true));
 
     params.push_back (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "loop_mode", 1 }, "Loop", false));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "speed", 1 }, "Speed",
+        juce::NormalisableRange<float> (0.0f, 3.0f, 0.01f, 0.6f), 1.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("x")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "formant", 1 }, "Formant",
+        juce::NormalisableRange<float> (-12.0f, 12.0f, 0.1f), 0.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("st")));
 
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "length_s", 1 }, "Length",
@@ -102,6 +121,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout TNVocalSamplerProcessor::cre
         juce::NormalisableRange<float> (-50.0f, 50.0f, 0.5f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel ("ct")));
 
+    // Granular texture controls (grayed out in UI unless Pitch Mode == Granular)
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "grain_size", 1 }, "Grain Size",
+        juce::NormalisableRange<float> (15.0f, 350.0f, 1.0f, 0.5f), 80.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "grain_density", 1 }, "Grain Density",
+        juce::NormalisableRange<float> (1.0f, 8.0f, 0.1f), 3.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("x")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "grain_spray", 1 }, "Grain Spray",
+        juce::NormalisableRange<float> (0.0f, 250.0f, 1.0f, 0.5f), 15.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("ms")));
+
+    params.push_back (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "grain_detune", 1 }, "Grain Detune",
+        juce::NormalisableRange<float> (0.0f, 50.0f, 0.5f), 8.0f,
+        juce::AudioParameterFloatAttributes().withLabel ("ct")));
+
     params.push_back (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "in_gain_db", 1 }, "Input Gain",
         juce::NormalisableRange<float> (-24.0f, 24.0f, 0.5f), 0.0f,
@@ -118,16 +158,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout TNVocalSamplerProcessor::cre
     return { params.begin(), params.end() };
 }
 
-void TNVocalSamplerProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
+void TNVocalSamplerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     const double sr = (sampleRate > 8000.0) ? sampleRate : 44100.0;
+    const int bs = std::max (64, samplesPerBlock);
     if (std::abs (sr - currentSampleRate) > 1.0 || masterBuffer.getCapacitySamples() == 0)
     {
         currentSampleRate = sr;
         masterBuffer.prepare (sr);
         liveEngine.reset();
     }
-    for (auto& v : voices) v.active = false;
+    currentBlockSize = bs;
+    for (auto& v : voices)
+    {
+        v.active = false;
+        v.prepare (sr, bs);
+    }
     for (auto& a : voiceNormPosAtomics) a.store (-1.0f, std::memory_order_relaxed);
 }
 
@@ -161,7 +207,7 @@ void TNVocalSamplerProcessor::parameterChanged (const juce::String& parameterID,
     }
 
     if (parameterID == "start" || parameterID == "pitch_rank" || parameterID == "slot"
-        || parameterID == "skip_silence" || parameterID == "snap_onsets" || parameterID == "auto_tune")
+        || parameterID == "skip_silence" || parameterID == "snap_onsets" || parameterID == "snap_pitch")
     {
         rootRecalcPending.store (true, std::memory_order_release);
         notify();
@@ -231,7 +277,6 @@ void TNVocalSamplerProcessor::reanalyzeActiveSlotSync()
     }
     if (! cur || ! cur->valid) return;
 
-    // Make an updated copy off-thread so audio playback never contends!
     auto updated = std::make_shared<vocal::FrozenBuffer> (*cur);
     if (updated->analyzedAlgo != algo)
         vocal::RollingMasterBuffer::reanalyzeFrozen (*updated, algo, gateDb);
@@ -288,11 +333,9 @@ void TNVocalSamplerProcessor::run()
             lastAlgo = algo;
         }
 
-        // Continuously analyze rolling 30s master buffer
         const int hops = masterBuffer.pumpAnalysis (liveEngine, algo, gateDb, 24);
         if (hops > 0)
         {
-            // Peek latest analyzed frame for live HUD pitch indicator
             auto latest = masterBuffer.createChronologicalSnapshot (algo, gateDb, false);
             if (latest && latest->valid && ! latest->frames.empty())
             {
@@ -332,8 +375,7 @@ void TNVocalSamplerProcessor::seekToBufferFraction (float frac01)
     float seekNorm = std::clamp (frac01, 0.0f, 1.0f);
     if (snapOnsets && ! fb->onsetFrames.empty())
     {
-        int bestIdx = 0;
-        int bestDist = 999999;
+        int bestIdx = 0, bestDist = 999999;
         for (int i = 0; i < (int) fb->onsetFrames.size(); ++i)
         {
             const int d = std::abs (fb->onsetFrames[(size_t) i] - targetFrame);
@@ -359,37 +401,58 @@ void TNVocalSamplerProcessor::seekToBufferFraction (float frac01)
         p->setValueNotifyingHost (std::clamp (seekNorm, 0.0f, 1.0f));
 }
 
-float TNVocalSamplerProcessor::sampleCubic (const std::vector<float>& data, double pos) noexcept
+void TNVocalSamplerProcessor::triggerMidiNote (int channel, int midiNote, float velocity,
+                                               const std::shared_ptr<const vocal::FrozenBuffer>& fb,
+                                               int64_t startSamp, int64_t lenSamp,
+                                               vocal::PlayMode playMode, vocal::PitchMode pitchMode,
+                                               bool snapPitch, float speed, float formantSemi)
 {
-    const int N = (int) data.size();
-    if (N == 0) return 0.0f;
-    const int i1 = (int) std::floor (pos);
-    if (i1 < 0 || i1 >= N) return 0.0f;
-    const float t = (float) (pos - (double) i1);
-    const float y0 = data[(size_t) std::max (0, i1 - 1)];
-    const float y1 = data[(size_t) i1];
-    const float y2 = data[(size_t) std::min (N - 1, i1 + 1)];
-    const float y3 = data[(size_t) std::min (N - 1, i1 + 2)];
-
-    const float c0 = y1;
-    const float c1 = 0.5f * (y2 - y0);
-    const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
-    const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
-    return ((c3 * t + c2) * t + c1) * t + c0;
-}
-
-void TNVocalSamplerProcessor::startVoice (int channel, int midiNote, float velocity,
-                                          const std::shared_ptr<const vocal::FrozenBuffer>& fb,
-                                          int64_t startSamp, int64_t endSamp, float rootMidiFloat)
-{
-    if (! fb || ! fb->valid || startSamp >= fb->numSamples) return;
+    if (! fb || ! fb->valid || fb->numSamples <= 64) return;
 
     const float attackMs  = apvts.getRawParameterValue ("attack_ms")->load (std::memory_order_relaxed);
     const float releaseMs = apvts.getRawParameterValue ("release_ms")->load (std::memory_order_relaxed);
     const int octave      = (int) std::lround (apvts.getRawParameterValue ("octave")->load (std::memory_order_relaxed));
     const float fineCents = apvts.getRawParameterValue ("fine_cents")->load (std::memory_order_relaxed);
 
-    // Find free voice or steal oldest releasing / oldest active voice
+    int64_t vStart = startSamp;
+    int64_t vEnd   = std::min<int64_t> ((int64_t) fb->numSamples, startSamp + lenSamp);
+    double semiShift = 0.0;
+    float snapSemi = 0.0f;
+    float rootHz = 220.0f;
+    int sliceIdx = -1;
+
+    if (playMode == vocal::PlayMode::SliceGaps)
+    {
+        // Map detected silence-gap sections sequentially across the keyboard starting at C3 (48)!
+        const int numSlices = (int) fb->activeSegments.size();
+        if (numSlices == 0) return;
+
+        const int rel = midiNote - kSliceBaseMidi;
+        if (rel < 0 || rel >= numSlices)
+            return; // outside mapped slice key range
+
+        const auto& seg = fb->activeSegments[(size_t) rel];
+        vStart = seg.startSample;
+        vEnd   = std::min<int64_t> (seg.endSample, seg.startSample + lenSamp);
+        semiShift = (double) octave * 12.0 + (double) fineCents * 0.01;
+        snapSemi  = snapPitch ? seg.snapSemi : 0.0f; // Nearest-semitone correction only when Snap Pitch is ON!
+        rootHz    = vocal::midiToHz (seg.exactSungMidi);
+        sliceIdx  = rel;
+        lastTriggeredSliceAtomic.store (rel, std::memory_order_relaxed);
+    }
+    else
+    {
+        // Chromatic mode: map first sung note after Start to matching keyboard key!
+        const int rootInt = activeRootMidiIntAtomic.load (std::memory_order_relaxed);
+        const float rootExact = activeRootMidiExactAtomic.load (std::memory_order_relaxed);
+        semiShift = ((double) midiNote - (double) rootInt)
+                  + (double) octave * 12.0 + (double) fineCents * 0.01;
+        // Snap Pitch aligns fractional out-of-tune root to exact concert pitch + continuous per-frame correction!
+        snapSemi  = snapPitch ? ((float) rootInt - rootExact) : 0.0f;
+        rootHz    = vocal::midiToHz (rootExact);
+    }
+
+    // Pick free voice or steal oldest releasing / oldest active
     int pick = -1;
     for (int i = 0; i < kMaxVoices; ++i)
         if (! voices[(size_t) i].active) { pick = i; break; }
@@ -399,33 +462,19 @@ void TNVocalSamplerProcessor::startVoice (int channel, int midiNote, float veloc
         uint64_t oldestAge = UINT64_MAX;
         for (int i = 0; i < kMaxVoices; ++i)
         {
-            const uint64_t score = voices[(size_t) i].releasing ? voices[(size_t) i].age : (voices[(size_t) i].age + (1ULL << 40));
-            if (score < oldestAge) { oldestAge = score; pick = i; }
+            const uint64_t sc = voices[(size_t) i].releasing ? voices[(size_t) i].age : (voices[(size_t) i].age + (1ULL << 40));
+            if (sc < oldestAge) { oldestAge = sc; pick = i; }
         }
     }
 
-    const double semiShift = ((double) midiNote - (double) rootMidiFloat)
-                           + (double) octave * 12.0 + (double) fineCents * 0.01;
-    const double ratio = std::pow (2.0, semiShift / 12.0) * (fb->sampleRate / currentSampleRate);
-
-    auto& v = voices[(size_t) pick];
-    v.active = true;
-    v.releasing = false;
-    v.channel = channel;
-    v.midiNote = midiNote;
-    v.velocity = velocity;
-    v.playPos = (double) startSamp;
-    v.startSample = startSamp;
-    v.endSample = std::clamp (endSamp, startSamp + 64, (int64_t) fb->numSamples);
-    v.pitchRatio = std::clamp (ratio, 0.0625, 16.0);
-    v.env = 0.0f;
-    v.attackInc  = 1.0f / std::max (1.0f, (float) (attackMs  * 0.001 * currentSampleRate));
-    v.releaseDec = 1.0f / std::max (1.0f, (float) (releaseMs * 0.001 * currentSampleRate));
-    v.age = ++voiceAgeCounter;
-    v.buf = fb;
+    voices[(size_t) pick].trigger (channel, midiNote, velocity, fb,
+                                   vStart, vEnd, semiShift, snapSemi, rootHz,
+                                   attackMs, releaseMs, currentSampleRate,
+                                   pitchMode, speed, formantSemi,
+                                   sliceIdx, ++voiceAgeCounter);
 }
 
-void TNVocalSamplerProcessor::releaseVoice (int channel, int midiNote)
+void TNVocalSamplerProcessor::releaseMidiNote (int channel, int midiNote)
 {
     for (auto& v : voices)
         if (v.active && ! v.releasing && v.channel == channel && v.midiNote == midiNote)
@@ -440,17 +489,21 @@ void TNVocalSamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const int numInCh = getTotalNumInputChannels();
     const int numOutCh = buffer.getNumChannels();
 
-    const float inGainDb  = apvts.getRawParameterValue ("in_gain_db")->load (std::memory_order_relaxed);
-    const float outGainDb = apvts.getRawParameterValue ("out_gain_db")->load (std::memory_order_relaxed);
-    const bool monitorOn  = apvts.getRawParameterValue ("monitor")->load (std::memory_order_relaxed) > 0.5f;
-    const bool loopOn     = apvts.getRawParameterValue ("loop_mode")->load (std::memory_order_relaxed) > 0.5f;
-    const float lengthSec = apvts.getRawParameterValue ("length_s")->load (std::memory_order_relaxed);
-    const bool autoTune   = apvts.getRawParameterValue ("auto_tune")->load (std::memory_order_relaxed) > 0.5f;
+    const float inGainDb   = apvts.getRawParameterValue ("in_gain_db")->load (std::memory_order_relaxed);
+    const float outGainDb  = apvts.getRawParameterValue ("out_gain_db")->load (std::memory_order_relaxed);
+    const bool monitorOn   = apvts.getRawParameterValue ("monitor")->load (std::memory_order_relaxed) > 0.5f;
+    const auto pitchMode   = (vocal::PitchMode) std::clamp ((int) std::lround (apvts.getRawParameterValue ("pitch_mode")->load (std::memory_order_relaxed)), 0, 3);
+    const auto playMode    = (vocal::PlayMode)  std::clamp ((int) std::lround (apvts.getRawParameterValue ("play_mode")->load (std::memory_order_relaxed)), 0, 1);
+    const bool loopOn      = apvts.getRawParameterValue ("loop_mode")->load (std::memory_order_relaxed) > 0.5f;
+    const bool snapPitch   = apvts.getRawParameterValue ("snap_pitch")->load (std::memory_order_relaxed) > 0.5f;
+    const float speed      = apvts.getRawParameterValue ("speed")->load (std::memory_order_relaxed);
+    const float formantSt  = apvts.getRawParameterValue ("formant")->load (std::memory_order_relaxed);
+    const float lengthSec  = apvts.getRawParameterValue ("length_s")->load (std::memory_order_relaxed);
 
     const float inGainLin  = juce::Decibels::decibelsToGain (inGainDb);
     const float outGainLin = juce::Decibels::decibelsToGain (outGainDb);
 
-    // 1. Always record incoming audio continuously into 30s Master Ring Buffer!
+    // 1. Always record incoming audio continuously into 30s Master Ring Buffer
     if (numInCh > 0 && numSamples > 0)
     {
         const float* inL = buffer.getReadPointer (0);
@@ -467,13 +520,12 @@ void TNVocalSamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         inputMeterDbAtomic.store ((rms > 1e-6f) ? 20.0f * std::log10 (rms) : -96.0f, std::memory_order_relaxed);
     }
 
-    // Clear buffer unless input monitoring is explicitly enabled
     if (! monitorOn)
         buffer.clear();
     else
         buffer.applyGain (inGainLin);
 
-    // 2. Snapshot current active FrozenBuffer pointer cleanly (20ns lock!)
+    // 2. Snapshot current active FrozenBuffer pointer
     std::shared_ptr<const vocal::FrozenBuffer> activeBuf;
     {
         const juce::SpinLock::ScopedTryLockType sl (slotLock);
@@ -482,87 +534,49 @@ void TNVocalSamplerProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     }
 
     const int64_t startSamp = currentStartSampleAtomic.load (std::memory_order_relaxed);
-    const int64_t lenSamp = (int64_t) std::llround ((double) lengthSec * currentSampleRate);
-    const int64_t endSamp = startSamp + std::max<int64_t> (256, lenSamp);
-    const float rootMidi = autoTune
-                               ? activeRootMidiExactAtomic.load (std::memory_order_relaxed)
-                               : (float) activeRootMidiIntAtomic.load (std::memory_order_relaxed);
+    const int64_t lenSamp   = std::max<int64_t> (256, (int64_t) std::llround ((double) lengthSec * currentSampleRate));
 
-    // 3. Handle incoming MIDI Note-On / Note-Off
-    auto midiIt = midiMessages.begin();
+    vocal::VoiceRenderParams rp;
+    rp.pitchMode     = pitchMode;
+    rp.loopOn        = loopOn;
+    rp.snapPitch     = snapPitch;
+    rp.speed         = speed;
+    rp.formantSemi   = formantSt;
+    rp.outGainLin    = outGainLin;
+    rp.grainSizeMs   = apvts.getRawParameterValue ("grain_size")->load (std::memory_order_relaxed);
+    rp.grainDensity  = apvts.getRawParameterValue ("grain_density")->load (std::memory_order_relaxed);
+    rp.grainSprayMs  = apvts.getRawParameterValue ("grain_spray")->load (std::memory_order_relaxed);
+    rp.grainDetuneCt = apvts.getRawParameterValue ("grain_detune")->load (std::memory_order_relaxed);
 
     auto* outL = (numOutCh > 0) ? buffer.getWritePointer (0) : nullptr;
     auto* outR = (numOutCh > 1) ? buffer.getWritePointer (1) : outL;
 
-    const double xfadeSamples = std::min (512.0, std::max (32.0, 0.012 * currentSampleRate));
-
-    for (int s = 0; s < numSamples; ++s)
+    // 3. Process sample-accurate sub-blocks between MIDI events so ALL 4 engines (including block-based Signalsmith Stretch!) have exact timing!
+    int cursor = 0;
+    for (const auto metadata : midiMessages)
     {
-        while (midiIt != midiMessages.end() && (*midiIt).samplePosition <= s)
+        const int evPos = std::clamp (metadata.samplePosition, cursor, numSamples);
+        if (evPos > cursor)
         {
-            const auto msg = (*midiIt).getMessage();
-            if (msg.isNoteOn())
-                startVoice (msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(),
-                            activeBuf, startSamp, endSamp, rootMidi);
-            else if (msg.isNoteOff())
-                releaseVoice (msg.getChannel(), msg.getNoteNumber());
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-                for (auto& v : voices) v.releasing = true;
-            ++midiIt;
+            for (auto& v : voices)
+                if (v.active) v.renderBlock (outL, outR, cursor, evPos - cursor, currentSampleRate, rp);
+            cursor = evPos;
         }
 
-        float mixL = 0.0f;
-        float mixR = 0.0f;
+        const auto msg = metadata.getMessage();
+        if (msg.isNoteOn())
+            triggerMidiNote (msg.getChannel(), msg.getNoteNumber(), msg.getFloatVelocity(),
+                             activeBuf, startSamp, lenSamp, playMode, pitchMode, snapPitch, speed, formantSt);
+        else if (msg.isNoteOff())
+            releaseMidiNote (msg.getChannel(), msg.getNoteNumber());
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            for (auto& v : voices) v.releasing = true;
+    }
 
+    if (cursor < numSamples)
+    {
         for (auto& v : voices)
-        {
-            if (! v.active || ! v.buf) continue;
-
-            if (v.releasing)
-            {
-                v.env -= v.releaseDec;
-                if (v.env <= 0.0f) { v.active = false; v.buf.reset(); continue; }
-            }
-            else if (v.env < 1.0f)
-            {
-                v.env = std::min (1.0f, v.env + v.attackInc);
-            }
-
-            if (v.playPos >= (double) v.endSample)
-            {
-                if (loopOn && (v.endSample - v.startSample) > 256)
-                    v.playPos = (double) v.startSample + std::fmod (v.playPos - (double) v.startSample, (double) (v.endSample - v.startSample));
-                else
-                {
-                    v.active = false;
-                    v.buf.reset();
-                    continue;
-                }
-            }
-
-            float sL = sampleCubic (v.buf->left, v.playPos);
-            float sR = sampleCubic (v.buf->right, v.playPos);
-
-            // Equal-power loop tail crossfade into loop start when Loop is ON
-            if (loopOn && (double) v.endSample - v.playPos < xfadeSamples && (v.endSample - v.startSample) > (int64_t) (xfadeSamples * 2.0))
-            {
-                const float alpha = (float) (((double) v.endSample - v.playPos) / xfadeSamples); // 1 -> 0
-                const double wrapPos = (double) v.startSample + (xfadeSamples - ((double) v.endSample - v.playPos));
-                const float wL = sampleCubic (v.buf->left, wrapPos);
-                const float wR = sampleCubic (v.buf->right, wrapPos);
-                sL = sL * alpha + wL * (1.0f - alpha);
-                sR = sR * alpha + wR * (1.0f - alpha);
-            }
-
-            const float g = v.env * v.velocity * outGainLin;
-            mixL += sL * g;
-            mixR += sR * g;
-
-            v.playPos += v.pitchRatio;
-        }
-
-        if (outL != nullptr) outL[s] += mixL;
-        if (outR != nullptr && outR != outL) outR[s] += mixR;
+            if (v.active) v.renderBlock (outL, outR, cursor, numSamples - cursor, currentSampleRate, rp);
     }
 
     // Update live playhead telemetry for UI visualizer

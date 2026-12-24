@@ -39,28 +39,41 @@ private:
     // Top bar
     juce::TextButton freezeBtn { "FREEZE" };
     std::array<juce::TextButton, vocal::kNumFreezeSlots> slotBtns;
+    juce::ComboBox playModeBox;
+    juce::ComboBox pitchModeBox;
     juce::ComboBox algoBox;
-    juce::TextButton monitorBtn { "Monitor" };
 
     // Plausible Root Note quick-pick pills (#1 .. #5)
     std::array<juce::TextButton, vocal::kMaxCandidates> rankBtns;
 
-    // Main rotary knobs
-    juce::Slider startKnob, rankKnob, gateKnob, lenKnob, attKnob, relKnob, fineKnob, octKnob, inGainKnob, outGainKnob;
-    juce::Label  startLbl,  rankLbl,  gateLbl,  lenLbl,  attLbl,  relLbl,  fineLbl,  octLbl,  inGainLbl,  outGainLbl;
-    juce::Label  startVal,  rankVal,  gateVal,  lenVal,  attVal,  relVal,  fineVal,  octVal,  inGainVal,  outGainVal;
+    // Row 1: Main Sampler Knobs (10)
+    juce::Slider startKnob, rankKnob, gateKnob, speedKnob, formantKnob, lenKnob, attKnob, relKnob, fineKnob, outGainKnob;
+    juce::Label  startLbl,  rankLbl,  gateLbl,  speedLbl,  formantLbl,  lenLbl,  attLbl,  relLbl,  fineLbl,  outGainLbl;
+    juce::Label  startVal,  rankVal,  gateVal,  speedVal,  formantVal,  lenVal,  attVal,  relVal,  fineVal,  outGainVal;
 
-    // Mode toggles
+    // Row 2 Left: Dedicated Granular Texture Knobs (4 — disabled/grayed out unless Granular mode!)
+    juce::Slider gSizeKnob, gDensKnob, gSprayKnob, gDetuneKnob;
+    juce::Label  gSizeLbl,  gDensLbl,  gSprayLbl,  gDetuneLbl;
+    juce::Label  gSizeVal,  gDensVal,  gSprayVal,  gDetuneVal;
+
+    // Row 2 Right: Octave + Input Gain + Mode Toggles
+    juce::Slider octKnob, inGainKnob;
+    juce::Label  octLbl,  inGainLbl;
+    juce::Label  octVal,  inGainVal;
+
+    juce::TextButton snapPitchBtn { "Snap Pitch" };
     juce::TextButton skipSilBtn   { "Skip Silence" };
     juce::TextButton snapOnsetBtn { "Snap Onsets" };
-    juce::TextButton autoTuneBtn  { "Auto-Tune" };
     juce::TextButton loopBtn      { "Loop" };
+    juce::TextButton monitorBtn   { "Monitor" };
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>
-        startAtt, rankAtt, gateAtt, lenAtt, attAtt, relAtt, fineAtt, octAtt, inGainAtt, outGainAtt;
+        startAtt, rankAtt, gateAtt, speedAtt, formantAtt, lenAtt, attAtt, relAtt, fineAtt, outGainAtt,
+        gSizeAtt, gDensAtt, gSprayAtt, gDetuneAtt, octAtt, inGainAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>
-        skipSilAtt, snapOnsetAtt, autoTuneAtt, loopAtt, monitorAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> algoAtt;
+        snapPitchAtt, skipSilAtt, snapOnsetAtt, loopAtt, monitorAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
+        playModeAtt, pitchModeAtt, algoAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TNVocalSamplerEditor)
 };

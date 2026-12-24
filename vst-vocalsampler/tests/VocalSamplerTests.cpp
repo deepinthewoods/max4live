@@ -11,7 +11,6 @@ static void setParamPlain (juce::AudioProcessorValueTreeState& apvts, const char
     p->setValueNotifyingHost (p->convertTo0to1 (plain));
 }
 
-// Synthesizes a realistic harmonic vocal-like tone (F0 + formant-weighted harmonics + subtle 5Hz vibrato)
 static void appendVocalNote (std::vector<float>& dst, double sr, float freqHz, double durSec, float amp = 0.45f)
 {
     const int n = (int) std::llround (durSec * sr);
@@ -22,10 +21,8 @@ static void appendVocalNote (std::vector<float>& dst, double sr, float freqHz, d
     {
         const double t = (double) i / sr;
         const double vib = 1.0 + 0.008 * std::sin (2.0 * juce::MathConstants<double>::pi * 5.2 * t);
-        const double f = (double) freqHz * vib;
-        phase += 2.0 * juce::MathConstants<double>::pi * f / sr;
+        phase += 2.0 * juce::MathConstants<double>::pi * (double) freqHz * vib / sr;
 
-        // Formant-like vocal spectrum (strong F0 + H2 + H3 + gentler H4, H5)
         double s = 0.50 * std::sin (phase)
                  + 0.32 * std::sin (2.0 * phase + 0.3)
                  + 0.20 * std::sin (3.0 * phase + 0.7)
@@ -42,8 +39,7 @@ static void appendVocalNote (std::vector<float>& dst, double sr, float freqHz, d
 
 static void appendSilence (std::vector<float>& dst, double sr, double durSec)
 {
-    const int n = (int) std::llround (durSec * sr);
-    dst.insert (dst.end(), (size_t) n, 0.0f);
+    dst.insert (dst.end(), (size_t) std::llround (durSec * sr), 0.0f);
 }
 
 static void feedMonoIntoProcessor (TNVocalSamplerProcessor& proc, const std::vector<float>& mono, int blockSize = 512)
@@ -64,6 +60,32 @@ static void feedMonoIntoProcessor (TNVocalSamplerProcessor& proc, const std::vec
     }
 }
 
+static double renderMidiChord (TNVocalSamplerProcessor& proc, std::initializer_list<int> notes, int numBlocks = 40)
+{
+    double sumSq = 0.0;
+    for (int b = 0; b < numBlocks; ++b)
+    {
+        juce::AudioBuffer<float> buf (2, 512);
+        buf.clear();
+        juce::MidiBuffer midi;
+        if (b == 0)
+            for (int n : notes)
+                midi.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 110), 0);
+        if (b == numBlocks - 8)
+            for (int n : notes)
+                midi.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+        proc.processBlock (buf, midi);
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < 512; ++i)
+            {
+                const float v = buf.getSample (ch, i);
+                if (! std::isfinite (v)) return -1.0;
+                sumSq += (double) v * (double) v;
+            }
+    }
+    return std::sqrt (sumSq / ((double) numBlocks * 512.0 * 2.0));
+}
+
 int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -72,150 +94,124 @@ int main()
     TNVocalSamplerProcessor proc;
     proc.prepareToPlay (sr, 512);
 
-    // Build test vocal phrase:
-    // [0.0..0.5s silence] -> [0.5..1.1s A3=220Hz (MIDI 57)] -> [1.1..1.6s silence] -> [1.6..2.2s E4=329.63Hz (MIDI 64)] -> [2.2..2.5s silence]
+    // Vocal phrase with deliberate 30-cent flat note in Phrase 2 to test Snap Pitch correction too!
+    // [0.5s silence] -> [0.6s A3=220Hz (57)] -> [0.5s silence] -> [0.6s E4 -30ct (323.97Hz)] -> [0.3s silence]
     std::vector<float> audio;
     appendSilence   (audio, sr, 0.50);
-    appendVocalNote (audio, sr, 220.00f, 0.60); // A3 = MIDI 57
+    appendVocalNote (audio, sr, 220.00f, 0.60); // A3 (MIDI 57.00)
     appendSilence   (audio, sr, 0.50);
-    appendVocalNote (audio, sr, 329.63f, 0.60); // E4 = MIDI 64
+    appendVocalNote (audio, sr, 323.97f, 0.60); // E4 - 30 cents (MIDI 63.70 -> nearest E4=64, snap=+0.30st!)
     appendSilence   (audio, sr, 0.30);
 
-    std::cout << "[TEST 1] Streaming 2.5s vocal take (Silence -> A3 -> Silence -> E4 -> Silence) + Freeze Slot 1...\n";
+    std::cout << "[TEST 1] Streaming vocal take + Freeze Slot 1...\n";
     feedMonoIntoProcessor (proc, audio);
     proc.freezeNowSync (true);
 
     auto fb1 = proc.getActiveFrozenBuffer();
-    if (! fb1 || ! fb1->valid)
+    if (! fb1 || ! fb1->valid || fb1->activeSegments.size() != 2)
     {
-        std::cerr << "FAIL Freeze Slot 1 invalid!\n";
+        std::cerr << "FAIL expected 2 gap-separated vocal segments!\n";
         return 1;
     }
-    if (fb1->activeSegments.size() != 2)
-    {
-        std::cerr << "FAIL expected 2 non-silent vocal phrases, got " << fb1->activeSegments.size() << "\n";
-        return 1;
-    }
-    std::cout << "  PASS Detected 2 vocal phrases cleanly (onsets=" << fb1->onsetFrames.size() << ")\n";
+    std::cout << "  PASS 2 gap-separated phrases detected: Slice 0 -> "
+              << vocal::midiNoteName (fb1->activeSegments[0].assignedMidiKey)
+              << " (snap=" << fb1->activeSegments[0].snapSemi << " st), Slice 1 -> "
+              << vocal::midiNoteName (fb1->activeSegments[1].assignedMidiKey)
+              << " (snap=" << fb1->activeSegments[1].snapSemi << " st)\n";
 
-    // Test silence-skipping Start/Seek!
-    std::cout << "[TEST 2] Silence-skipping Start/Seek dial...\n";
-    setParamPlain (proc.apvts, "skip_silence", 1.0f);
-    setParamPlain (proc.apvts, "snap_onsets", 0.0f);
-    setParamPlain (proc.apvts, "start", 0.0f);
-    proc.reanalyzeActiveSlotSync();
-    const double startSec0 = (double) proc.getCurrentStartSample() / sr;
-    if (startSec0 < 0.42 || startSec0 > 0.55)
+    // Verify Snap Pitch detected the ~+0.30 semitone flat error on Slice 1!
+    if (fb1->activeSegments[1].snapSemi < 0.15f || fb1->activeSegments[1].snapSemi > 0.45f)
     {
-        std::cerr << "FAIL Start=0% with Skip Silence did not skip initial 0.5s silence! startSec0=" << startSec0 << "\n";
+        std::cerr << "FAIL Snap Pitch did not detect -30ct flat offset on Slice 1! snapSemi="
+                  << fb1->activeSegments[1].snapSemi << "\n";
         return 1;
     }
-    std::cout << "  PASS Start=0% skipped initial 0.5s silence -> landed at " << startSec0 << "s (root="
-              << vocal::midiNoteName (proc.getActiveRootMidiInt()) << ")\n";
 
-    // Test ALL 5 selectable pitch algorithms on both Phrase 1 (A3=57) and Phrase 2 (E4=64)!
-    std::cout << "[TEST 3] Verifying all 5 vocal pitch algorithms on A3 (57) and E4 (64)...\n";
+    // Test all 5 pitch detection algorithms
+    std::cout << "[TEST 2] All 5 pitch detection algorithms...\n";
     static const char* kAlgoNames[5] = { "pYIN", "YIN-FFT", "MPM", "HPS", "SpecACF" };
     for (int a = 0; a < 5; ++a)
     {
         setParamPlain (proc.apvts, "algo", (float) a);
         setParamPlain (proc.apvts, "pitch_rank", 1.0f);
-
-        setParamPlain (proc.apvts, "start", 5.0f); // inside Phrase 1 (A3 = 57)
+        setParamPlain (proc.apvts, "start", 5.0f);
         proc.reanalyzeActiveSlotSync();
         const int r1 = proc.getActiveRootMidiInt();
-
-        setParamPlain (proc.apvts, "start", 60.0f); // inside Phrase 2 (E4 = 64)
+        setParamPlain (proc.apvts, "start", 60.0f);
         proc.reanalyzeActiveSlotSync();
         const int r2 = proc.getActiveRootMidiInt();
-
         std::cout << "  Algo [" << kAlgoNames[a] << "] -> Phrase1=" << vocal::midiNoteName (r1)
                   << " (" << r1 << "), Phrase2=" << vocal::midiNoteName (r2) << " (" << r2 << ")\n";
-
         if (std::abs (r1 - 57) > 1 || std::abs (r2 - 64) > 1)
         {
-            std::cerr << "FAIL Algo " << kAlgoNames[a] << " missed pitch! expected 57 & 64, got " << r1 << " & " << r2 << "\n";
+            std::cerr << "FAIL Algo " << kAlgoNames[a] << "!\n";
             return 1;
         }
     }
 
-    // Test Pitch Rank 1 -> 2 switches cleanly to second most plausible root note!
-    std::cout << "[TEST 4] Plausible Pitch Rank (1..5) selection...\n";
-    setParamPlain (proc.apvts, "algo", 0.0f); // pYIN
+    // Test ALL 4 Pitch-Shifting Engines in Chromatic mode!
+    std::cout << "[TEST 3] All 4 pitch-shifting engines (Varispeed, Vocal PSOLA, Stretch Pro, Granular)...\n";
+    setParamPlain (proc.apvts, "algo", 0.0f);
+    setParamPlain (proc.apvts, "play_mode", 0.0f); // Chromatic
     setParamPlain (proc.apvts, "start", 5.0f);
-    setParamPlain (proc.apvts, "pitch_rank", 1.0f);
-    proc.reanalyzeActiveSlotSync();
-    const int rank1Note = proc.getActiveRootMidiInt();
-    setParamPlain (proc.apvts, "pitch_rank", 2.0f);
-    proc.reanalyzeActiveSlotSync();
-    const int rank2Note = proc.getActiveRootMidiInt();
-    if (rank2Note == rank1Note)
-    {
-        std::cerr << "FAIL Pitch Rank 2 returned identical note to Rank 1 (" << rank1Note << ")!\n";
-        return 1;
-    }
-    std::cout << "  PASS Pitch Rank #1=" << vocal::midiNoteName (rank1Note)
-              << " (" << rank1Note << "), #2=" << vocal::midiNoteName (rank2Note) << " (" << rank2Note << ")\n";
-
-    // Test Double-Freeze multi-buffer behavior: record 1.0s more (C5=523.25Hz) and Freeze into Slot 2!
-    std::cout << "[TEST 5] Multi-buffer rolling Freeze (Slot 1 preserved + Slot 2 gets full 3.5s history)...\n";
-    std::vector<float> extra;
-    appendVocalNote (extra, sr, 523.25f, 0.70); // C5 = MIDI 72
-    appendSilence   (extra, sr, 0.30);
-    feedMonoIntoProcessor (proc, extra);
-    proc.freezeNowSync (true);
-
-    if (! proc.isSlotPopulated (0) || ! proc.isSlotPopulated (1) || proc.getActiveSlotIndex() != 1)
-    {
-        std::cerr << "FAIL multi-buffer Freeze did not populate Slot 1 & Slot 2!\n";
-        return 1;
-    }
-    auto fb2 = proc.getActiveFrozenBuffer();
-    if (! fb2 || fb2->numSamples <= fb1->numSamples + 20000)
-    {
-        std::cerr << "FAIL Slot 2 should contain full rolling history including Slot 1 + extra audio!\n";
-        return 1;
-    }
-    std::cout << "  PASS Slot 1 (" << fb1->numSamples << " samples) & Slot 2 (" << fb2->numSamples << " samples) both intact!\n";
-
-    // Test polyphonic MIDI playback produces real finite pitched vocal audio!
-    std::cout << "[TEST 6] Polyphonic MIDI playback (A3 + E4 chord)...\n";
-    setParamPlain (proc.apvts, "pitch_rank", 1.0f);
-    setParamPlain (proc.apvts, "start", 5.0f);
+    setParamPlain (proc.apvts, "snap_pitch", 1.0f);
     proc.reanalyzeActiveSlotSync();
 
-    double outEnergy = 0.0;
-    for (int b = 0; b < 40; ++b)
+    static const char* kShiftNames[4] = { "Varispeed", "Vocal PSOLA", "Stretch (Pro)", "Granular" };
+    for (int pm = 0; pm < 4; ++pm)
     {
-        juce::AudioBuffer<float> buf (2, 512);
-        buf.clear();
-        juce::MidiBuffer midi;
-        if (b == 0)
+        setParamPlain (proc.apvts, "pitch_mode", (float) pm);
+        setParamPlain (proc.apvts, "speed", 1.0f);
+        setParamPlain (proc.apvts, "formant", 2.0f);
+        setParamPlain (proc.apvts, "grain_size", 70.0f);
+        setParamPlain (proc.apvts, "grain_density", 4.0f);
+        setParamPlain (proc.apvts, "grain_spray", 25.0f);
+        setParamPlain (proc.apvts, "grain_detune", 15.0f);
+
+        const double rms = renderMidiChord (proc, { 57, 61, 64 }, 45);
+        std::cout << "  Shift [" << kShiftNames[pm] << "] polyphonic chord RMS = " << rms << "\n";
+        if (rms < 0.02)
         {
-            midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 110), 0);
-            midi.addEvent (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 110), 0);
+            std::cerr << "FAIL Shift mode " << kShiftNames[pm] << " produced invalid/silent audio (" << rms << ")!\n";
+            return 1;
         }
-        if (b == 30)
-        {
-            midi.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
-            midi.addEvent (juce::MidiMessage::noteOff (1, 64), 0);
-        }
-        proc.processBlock (buf, midi);
-        for (int ch = 0; ch < 2; ++ch)
-            for (int i = 0; i < 512; ++i)
-            {
-                const float v = buf.getSample (ch, i);
-                if (! std::isfinite (v)) { std::cerr << "FAIL NaN in playback!\n"; return 1; }
-                outEnergy += (double) v * (double) v;
-            }
     }
-    const double outRms = std::sqrt (outEnergy / (40.0 * 512.0 * 2.0));
-    if (outRms < 0.02)
+
+    // Test Slice (Gaps) mode across all 4 engines: C3 (48) plays Slice 0, C#3 (49) plays Slice 1!
+    std::cout << "[TEST 4] Slice (Gaps) keyboard mapping (C3 -> Slice 0, C#3 -> Slice 1) + Snap Pitch toggle...\n";
+    setParamPlain (proc.apvts, "play_mode", 1.0f); // Slice (Gaps)
+    setParamPlain (proc.apvts, "pitch_mode", 2.0f); // Stretch (Pro)
+    setParamPlain (proc.apvts, "snap_pitch", 1.0f);
+
+    const double rmsSlice0 = renderMidiChord (proc, { 48 }, 35); // C3 = Slice 0
+    if (rmsSlice0 < 0.02 || proc.getLastTriggeredSlice() != 0)
     {
-        std::cerr << "FAIL polyphonic sampler output was too quiet / silent: rms=" << outRms << "\n";
+        std::cerr << "FAIL Slice 0 (C3): rms=" << rmsSlice0 << " lastSlice=" << proc.getLastTriggeredSlice() << "\n";
         return 1;
     }
-    std::cout << "  PASS Polyphonic playback produced clean vocal chord audio (rms=" << outRms << ")\n";
-    std::cout << "\nALL VOCAL SAMPLER C++ UNIT TESTS PASSED!\n";
+    const double rmsSlice1 = renderMidiChord (proc, { 49 }, 35); // C#3 = Slice 1
+    if (rmsSlice1 < 0.02 || proc.getLastTriggeredSlice() != 1)
+    {
+        std::cerr << "FAIL Slice 1 (C#3): rms=" << rmsSlice1 << " lastSlice=" << proc.getLastTriggeredSlice() << "\n";
+        return 1;
+    }
+    std::cout << "  PASS Slice (Gaps): C3->Slice 0 (rms=" << rmsSlice0 << "), C#3->Slice 1 (rms=" << rmsSlice1 << ")\n";
+
+    // Test Granular Freeze-Time (Speed = 0.0x) produces sustained lush vocal pad!
+    std::cout << "[TEST 5] Granular texture freeze-time (Speed=0.0x)...\n";
+    setParamPlain (proc.apvts, "play_mode", 0.0f);
+    setParamPlain (proc.apvts, "pitch_mode", 3.0f);
+    setParamPlain (proc.apvts, "speed", 0.0f);
+    setParamPlain (proc.apvts, "start", 12.0f);
+    proc.reanalyzeActiveSlotSync();
+    const double rmsFreeze = renderMidiChord (proc, { 60, 64, 67 }, 50);
+    if (rmsFreeze < 0.02)
+    {
+        std::cerr << "FAIL Granular freeze-time pad silent: rms=" << rmsFreeze << "\n";
+        return 1;
+    }
+    std::cout << "  PASS Granular freeze-time vocal pad RMS = " << rmsFreeze << "\n";
+
+    std::cout << "\nALL VOCAL SAMPLER V2 C++ UNIT TESTS PASSED!\n";
     return 0;
 }

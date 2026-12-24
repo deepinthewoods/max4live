@@ -16,6 +16,9 @@ struct ActiveSegment {
     int endFrame = 0;     // exclusive
     int64_t startSample = 0;
     int64_t endSample = 0;
+    int assignedMidiKey = 48;    // C3 = 48, C#3 = 49, D3 = 50, ...
+    float exactSungMidi = 60.0f; // detected sung pitch of this section
+    float snapSemi = 0.0f;       // nearest-semitone pitch correction (round(m) - m)
 };
 
 struct FrozenBuffer {
@@ -85,8 +88,9 @@ struct FrozenBuffer {
             }
         }
 
-        // Collect contiguous active segments
+        // Collect contiguous active segments (gap-separated vocal sections!)
         int i = 0;
+        int segIdx = 0;
         while (i < N)
         {
             while (i < N && ! active[(size_t) i]) ++i;
@@ -101,8 +105,24 @@ struct FrozenBuffer {
                 seg.endFrame = e;
                 seg.startSample = std::clamp ((int64_t) s * kAnalysisHop, (int64_t) 0, (int64_t) std::max (0, numSamples - 1));
                 seg.endSample   = std::clamp ((int64_t) e * kAnalysisHop, (int64_t) 0, (int64_t) numSamples);
+                seg.assignedMidiKey = std::min (127, 48 + segIdx); // Starts at C3 (48) up the keyboard!
+
+                // Pre-compute detected pitch & nearest-semitone Snap Pitch offset for this section
+                auto cands = VocalPitchEngine::computePhraseRootCandidates (frames, s);
+                if (cands[0].score > 0.01f)
+                {
+                    seg.exactSungMidi = cands[0].exactMidi;
+                    seg.snapSemi = std::round (seg.exactSungMidi) - seg.exactSungMidi;
+                }
+                else
+                {
+                    seg.exactSungMidi = 60.0f;
+                    seg.snapSemi = 0.0f;
+                }
+
                 activeSegments.push_back (seg);
                 totalActiveFrames += (e - s);
+                segIdx++;
             }
         }
 

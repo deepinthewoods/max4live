@@ -6,28 +6,28 @@ Always-recording **30-second vocal pitch-tracked circular-buffer sampler** built
 
 - **Continuous 30-Second Rolling Master Ring Buffer + 4 Freeze Slots**:
   - Live audio input records nonstop into a 30-second circular buffer while a background thread continuously tracks pitch, gate state, and word/note onsets alongside it.
-  - Press **FREEZE** (UI button or automatable `Freeze` parameter) to snapshot the last 30 seconds into the next Freeze Slot (`Slot 1 -> 2 -> 3 -> 4`) while the Master Buffer keeps rolling uninterrupted — pressing Freeze twice in quick succession fills both slots with a full 30 seconds of audio.
-- **5 Selectable Vocal-Tuned Pitch Detection Algorithms** (band-pass pre-filtered `65–1800 Hz`, O(N log N) FFT-accelerated):
-  1. **`pYIN (Vocal)`** *(default)* — Probabilistic YIN with Beta threshold bank and continuity prior; best overall for expressive/vibrato singing.
-  2. **`YIN-FFT (Fast)`** — Fast FFT cumulative mean normalized difference (Aubio-style).
-  3. **`MPM (McLeod)`** — Normalized Square Difference Function with key-maximum peak picking (`k = 0.88`).
-  4. **`HPS (Harmonic)`** — 4-harmonic log-domain Harmonic Product Spectrum; great on bright/formant-heavy or missing-fundamental recordings.
-  5. **`SpecACF (Cepstral)`** — Real cepstrum / spectral autocorrelation for strong resonant vocals.
-  - Switching algorithms or `Gate Thresh` on an already-frozen buffer automatically re-analyzes that slot in ~30 ms so you can compare algorithms on the exact same sung phrase!
-- **Silence-Skipping `Start / Seek` & Onset Snapping**:
-  - `Skip Silence` maps `Start / Seek` (`0–100%`) exclusively across active non-silent vocal phrases so you never scrub through dead air.
-  - `Snap Onsets` clicks directly from sung word/note onset to onset.
-- **Top-5 Plausible First-Note Pitch Ranking (`Pitch Rank` 1–5)**:
-  - Analyzes the first sung note after `Start` and ranks the 5 most plausible root MIDI notes (including octave/harmonic alternatives).
-  - Default `#1` auto-maps your sung phrase chromatically onto the keyboard (with optional `Auto-Tune Root` fractional-cent correction). If detection picked an octave or harmonic off, dial `Pitch Rank` to `#2..#5` (or click a pill below the visualizer) to snap immediately.
-- **Dual-Layer Visualizer**:
-  - Displays waveform (dimmed silence vs bright voiced phrases), onset ticks, glowing amber piano-roll pitch contour with note names (`C4`, `E4`, ...), draggable Start cursor, and live green polyphonic voice playheads.
+  - Press **FREEZE** (UI button or automatable `Freeze` parameter) to snapshot the last 30 seconds into the next Freeze Slot (`S1 → S2 → S3 → S4`) while the master buffer keeps rolling uninterrupted.
+- **4 Selectable Pitch-Shifting Engines (`Shift` menu)**:
+  1. **`Varispeed`** — 4-point Catmull-Rom cubic resampling (zero latency, classic tape/sampler feel).
+  2. **`Vocal PSOLA`** — Pitch-Synchronous Overlap-Add driven directly by our tracked vocal pitch contour (zero latency, constant `Speed`, natural vocal formant preservation, crisp unvoiced consonants).
+  3. **`Stretch (Pro)`** — Powered by MIT-licensed **Signalsmith Stretch** (`signalsmith-stretch.h`), giving studio-grade spectral pitch shifting + time stretching (`Speed` `0–3x`) + formant compensation & **`Formant`** knob (`-12..+12 st`).
+  4. **`Granular`** — Stereo granular texture engine (`Grain Size`, `Density`, `Spray`, `Detune` + `Speed` down to `0.0x` time-freeze pads). The Granular controls are automatically disabled/grayed out whenever another pitch mode is selected.
+- **2 Keyboard Play Modes (`Mode` menu) + `Snap Pitch` Correction**:
+  - **`Chromatic`**: Takes the phrase at `Start / Seek` (skipping silence or snapping to onsets), ranks the **Top 5 plausible MIDI root notes** for the first sung note (`Pitch Rank #1..#5`), and maps it chromatically across your keyboard.
+  - **`Slice (Gaps)`**: Maps every detected non-silent vocal section across the keyboard starting at **`C3` (48)** (`C3`, `C#3`, `D3`, ...) without chromatic transposition, labeled directly on the visualizer.
+  - **`Snap Pitch` toggle**: Gently corrects out-of-tune singing toward the nearest chromatic semitone (both root alignment and live frame-by-frame pitch correction in PSOLA / Stretch Pro / Granular) so sung phrases sit cleanly in tune with your song in either mode.
+- **5 Selectable Vocal-Tuned Pitch Detection Algorithms**:
+  - `pYIN (Vocal)`, `YIN-FFT (Fast)`, `MPM (McLeod)`, `HPS (Harmonic)`, `SpecACF (Cepstral)` — changing algorithm or `Gate Thresh` immediately re-analyzes the active frozen slot.
 
 ## Routing Audio In
 
-- **Standalone (`TN Vocal Sampler.exe`)**: Pick your mic input + MIDI keyboard in `Options -> Audio/MIDI Settings`, sing, hit **FREEZE**, and play!
-- **Ableton Live**: Drop `TN Vocal Sampler.vst3` on a MIDI track, then on your Mic/Vocal audio track set **Audio To** -> that MIDI track -> `TN Vocal Sampler` (or route via Sidechain input).
-- **Reaper / Bitwig / Cubase / FL Studio / Studio One**: Send/route your vocal track's audio to `TN Vocal Sampler`'s stereo input bus while feeding MIDI notes to the track.
+- **Standalone (`TN Vocal Sampler.exe`)**: Pick your mic input + MIDI keyboard in `Options → Audio/MIDI Settings`, sing, hit **FREEZE**, and play!
+- **Ableton Live**: Drop `TN Vocal Sampler.vst3` on a MIDI track, then on your Mic/Vocal audio track set **Audio To** → that MIDI track → `TN Vocal Sampler`.
+- **Reaper / Bitwig / Cubase / FL Studio / Studio One**: Send your vocal track's audio to `TN Vocal Sampler`'s stereo input bus while feeding MIDI notes to the track.
+
+## Third-Party Credits
+
+- **Signalsmith Stretch** & **Signalsmith Linear** (`Source/third_party/signalsmith-stretch/`): MIT License by Geraint Luff / Signalsmith Audio.
 
 ## Building From Source
 
