@@ -92,7 +92,7 @@ TNVocalSamplerEditor::TNVocalSamplerEditor (TNVocalSamplerProcessor& p)
     : AudioProcessorEditor (&p), processor (p)
 {
     setLookAndFeel (&lnf);
-    setSize (940, 566);
+    setSize (940, 614);
 
     freezeBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff782128));
     freezeBtn.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
@@ -205,6 +205,23 @@ TNVocalSamplerEditor::TNVocalSamplerEditor (TNVocalSamplerProcessor& p)
     loopAtt      = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "loop_mode", loopBtn);
     monitorAtt   = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "monitor", monitorBtn);
 
+    auto makeExpBtn = [this] (const juce::String& label, vocal::AbletonTarget tgt, juce::Colour accent) {
+        auto b = std::make_unique<DraggableExportButton> (
+            label,
+            [this, tgt] { processor.triggerAbletonExportAsync (tgt); },
+            [this, tgt] () -> juce::File {
+                auto r = processor.exportAbletonPresetSync (tgt, false);
+                return r.ok ? r.advFile : juce::File();
+            });
+        b->setColour (juce::TextButton::buttonColourId, accent.withAlpha (0.20f));
+        b->setColour (juce::TextButton::textColourOffId, accent);
+        addAndMakeVisible (*b);
+        return b;
+    };
+    toSimplerBtn    = makeExpBtn ("-> Simpler",    vocal::AbletonTarget::Simpler,    kAmber);
+    toSamplerBtn    = makeExpBtn ("-> Sampler",    vocal::AbletonTarget::Sampler,    kTeal);
+    toGranulatorBtn = makeExpBtn ("-> Granulator", vocal::AbletonTarget::Granulator, kPurple);
+
     startTimerHz (25);
     timerCallback();
 }
@@ -316,6 +333,11 @@ void TNVocalSamplerEditor::timerCallback()
         rb.setColour (juce::TextButton::buttonColourId, isChosen ? kTeal.withAlpha (0.25f) : kPanelDark);
         rb.setColour (juce::TextButton::textColourOffId, isChosen ? kTeal : kMuted);
     }
+
+    const bool hasBuf = processor.getActiveFrozenBuffer() != nullptr;
+    if (toSimplerBtn)    toSimplerBtn->setEnabled (hasBuf);
+    if (toSamplerBtn)    toSamplerBtn->setEnabled (hasBuf);
+    if (toGranulatorBtn) toGranulatorBtn->setEnabled (hasBuf);
 
     repaint();
 }
@@ -571,6 +593,21 @@ void TNVocalSamplerEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (utilCard, 8.0f);
     g.setColour (kPanelEdge);
     g.drawRoundedRectangle (utilCard, 8.0f, 1.0f);
+
+    // Bottom Ableton Live Send / Export Bar (y = 562 .. 602)
+    auto expBar = juce::Rectangle<float> (14.0f, 562.0f, (float) getWidth() - 28.0f, 40.0f);
+    g.setColour (kPanelDark);
+    g.fillRoundedRectangle (expBar, 7.0f);
+    g.setColour (kPanelEdge);
+    g.drawRoundedRectangle (expBar, 7.0f, 1.0f);
+
+    g.setColour (kMuted);
+    g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
+    g.drawText ("SEND TO LIVE:", 24, 574, 92, 16, juce::Justification::left);
+
+    g.setColour (kText.withAlpha (0.85f));
+    g.setFont (juce::FontOptions (11.0f));
+    g.drawText (processor.getExportStatusText(), 454, 574, 464, 16, juce::Justification::right);
 }
 
 void TNVocalSamplerEditor::resized()
@@ -631,4 +668,9 @@ void TNVocalSamplerEditor::resized()
     skipSilBtn.setBounds   (620, 480, 140, 26);
     snapOnsetBtn.setBounds (768, 480, 140, 26);
     monitorBtn.setBounds   (620, 514, 288, 24);
+
+    // Bottom Ableton Live Send / Drag-Export Buttons
+    if (toSimplerBtn)    toSimplerBtn->setBounds    (118, 569, 102, 26);
+    if (toSamplerBtn)    toSamplerBtn->setBounds    (228, 569, 102, 26);
+    if (toGranulatorBtn) toGranulatorBtn->setBounds (338, 569, 108, 26);
 }

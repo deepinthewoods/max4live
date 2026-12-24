@@ -18,6 +18,10 @@ Always-recording **30-second vocal pitch-tracked circular-buffer sampler** built
   - **`Snap Pitch` toggle**: Gently corrects out-of-tune singing toward the nearest chromatic semitone (both root alignment and live frame-by-frame pitch correction in PSOLA / Stretch Pro / Granular) so sung phrases sit cleanly in tune with your song in either mode.
 - **5 Selectable Vocal-Tuned Pitch Detection Algorithms**:
   - `pYIN (Vocal)`, `YIN-FFT (Fast)`, `MPM (McLeod)`, `HPS (Harmonic)`, `SpecACF (Cepstral)` — changing algorithm or `Gate Thresh` immediately re-analyzes the active frozen slot.
+- **One-Click Send to Ableton Live (`→ Simpler`, `→ Sampler`, `→ Granulator`)**:
+  - Exports a 24-bit stereo `.wav` (with standard RIFF `smpl` unity-note & pitch-fraction metadata) to `User Library/Samples/TN Vocal Sampler/` and builds a ready-to-play gzipped Ableton `.adv` preset in `User Library/Presets/Instruments/TN Vocal Sampler/` with exact root-note tuning, fine cent detune, silence-skipped start point, and (in `Slice (Gaps)` mode) Simpler `ManualSlicePoints` or multi-zone Sampler key ranges (`C3` upward).
+  - **Click**: Automatically creates a new named MIDI track in Ableton Live and loads the newly generated **Simpler**, **Sampler**, or **Granulator III** preset onto it (via Ableton Live's `AbletonMCP` Remote Script on `127.0.0.1:9877`).
+  - **Drag**: Drag directly off any of the 3 buttons onto Ableton's track area (native OS file drag-and-drop) — works on any Ableton setup even without a Remote Script.
 
 ## Routing Audio In
 

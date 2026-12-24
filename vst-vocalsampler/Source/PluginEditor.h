@@ -28,6 +28,48 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
 
 private:
+    // Button that supports BOTH 1-click auto-send to Ableton Live AND native OS drag-and-drop of the .adv file!
+    class DraggableExportButton : public juce::TextButton
+    {
+    public:
+        DraggableExportButton (const juce::String& label,
+                               std::function<void()> onClickFn,
+                               std::function<juce::File()> onDragStartFn)
+            : TextButton (label),
+              clickCallback (std::move (onClickFn)),
+              dragCallback (std::move (onDragStartFn))
+        {}
+
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            dragStarted = false;
+            TextButton::mouseDown (e);
+        }
+
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            if (! dragStarted && e.getDistanceFromDragStart() > 7 && dragCallback)
+            {
+                dragStarted = true;
+                auto adv = dragCallback();
+                if (adv.existsAsFile())
+                    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ adv.getFullPathName() }, false, this);
+            }
+        }
+
+        void mouseUp (const juce::MouseEvent& e) override
+        {
+            if (! dragStarted && isEnabled() && getLocalBounds().contains (e.getPosition()) && clickCallback)
+                clickCallback();
+            dragStarted = false;
+            TextButton::mouseUp (e);
+        }
+
+    private:
+        std::function<void()> clickCallback;
+        std::function<juce::File()> dragCallback;
+        bool dragStarted = false;
+    };
     void timerCallback() override;
     juce::Rectangle<float> getVisualizerRect() const;
     void handleVisualizerPointer (const juce::MouseEvent&);
@@ -66,6 +108,11 @@ private:
     juce::TextButton snapOnsetBtn { "Snap Onsets" };
     juce::TextButton loopBtn      { "Loop" };
     juce::TextButton monitorBtn   { "Monitor" };
+
+    // Bottom Ableton Live Send / Drag-Export Bar
+    std::unique_ptr<DraggableExportButton> toSimplerBtn;
+    std::unique_ptr<DraggableExportButton> toSamplerBtn;
+    std::unique_ptr<DraggableExportButton> toGranulatorBtn;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>
         startAtt, rankAtt, gateAtt, speedAtt, formantAtt, lenAtt, attAtt, relAtt, fineAtt, outGainAtt,

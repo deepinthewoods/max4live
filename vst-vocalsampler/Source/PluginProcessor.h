@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PitchShiftVoices.h"
+#include "AbletonExporter.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -72,6 +73,12 @@ public:
 
     void seekToBufferFraction (float frac01);
 
+    // --- Send to Ableton Live (Simpler / Sampler / Granulator III) ---
+    vocal::ExportRequest buildExportRequest (vocal::AbletonTarget target) const;
+    vocal::ExportResult exportAbletonPresetSync (vocal::AbletonTarget target, bool tryAutoLoadInAbleton);
+    void triggerAbletonExportAsync (vocal::AbletonTarget target);
+    juce::String getExportStatusText() const;
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     void parameterChanged (const juce::String& parameterID, float newValue) override;
@@ -112,6 +119,10 @@ private:
     std::atomic<bool> reanalyzePending { false };
     std::atomic<bool> rootRecalcPending { false };
     std::atomic<bool> lastFreezeParamState { false };
+    std::atomic<int> exportPendingTarget { -1 }; // -1=none, 0=Simpler, 1=Sampler, 2=Granulator
+
+    mutable juce::SpinLock statusLock;
+    juce::String exportStatusText { "Send frozen vocal to new Live track (click) or drag button straight into Ableton" };
 
     std::atomic<float> inputMeterDbAtomic { -96.0f };
     std::atomic<float> liveDetectedMidiAtomic { 0.0f };

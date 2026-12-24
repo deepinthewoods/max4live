@@ -86,8 +86,9 @@ static double renderMidiChord (TNVocalSamplerProcessor& proc, std::initializer_l
     return std::sqrt (sumSq / ((double) numBlocks * 512.0 * 2.0));
 }
 
-int main()
+int main (int argc, char** argv)
 {
+    const bool runLiveTest = (argc > 1 && std::string (argv[1]) == "--live");
     juce::ScopedJuceInitialiser_GUI juceInit;
     const double sr = 44100.0;
 
@@ -211,6 +212,46 @@ int main()
         return 1;
     }
     std::cout << "  PASS Granular freeze-time vocal pad RMS = " << rmsFreeze << "\n";
+
+    // Test Ableton Live .adv + RIFF smpl WAV Exporter (Simpler Chromatic, Sampler Multi-Zone Slices, Granulator III!)
+    std::cout << "[TEST 6] Ableton Live Exporter (Simpler, Sampler Slices & Granulator III .adv + RIFF smpl WAV)...\n";
+    setParamPlain (proc.apvts, "play_mode", 0.0f); // Chromatic A3 (57)
+    setParamPlain (proc.apvts, "start", 5.0f);
+    proc.reanalyzeActiveSlotSync();
+
+    auto rSimpler = proc.exportAbletonPresetSync (vocal::AbletonTarget::Simpler, runLiveTest);
+    if (! rSimpler.ok || ! rSimpler.wavFile.existsAsFile() || ! rSimpler.advFile.existsAsFile())
+    {
+        std::cerr << "FAIL Simpler export: " << rSimpler.message << "\n";
+        return 1;
+    }
+
+    auto rGran = proc.exportAbletonPresetSync (vocal::AbletonTarget::Granulator, runLiveTest);
+    if (! rGran.ok || ! rGran.advFile.existsAsFile())
+    {
+        std::cerr << "FAIL Granulator export: " << rGran.message << "\n";
+        return 1;
+    }
+
+    setParamPlain (proc.apvts, "play_mode", 1.0f); // Slice (Gaps) -> Multi-Zone Sampler!
+    auto rSampler = proc.exportAbletonPresetSync (vocal::AbletonTarget::Sampler, runLiveTest);
+    if (! rSampler.ok || ! rSampler.advFile.existsAsFile())
+    {
+        std::cerr << "FAIL Sampler Slice export: " << rSampler.message << "\n";
+        return 1;
+    }
+    std::cout << "  PASS Exported Simpler (" << rSimpler.message
+              << "), Sampler Slices (" << rSampler.message
+              << "), Granulator III (" << rGran.message << ")\n";
+
+    if (! runLiveTest)
+    {
+        for (auto* r : { &rSimpler, &rSampler, &rGran })
+        {
+            r->wavFile.deleteFile();
+            r->advFile.deleteFile();
+        }
+    }
 
     std::cout << "\nALL VOCAL SAMPLER V2 C++ UNIT TESTS PASSED!\n";
     return 0;

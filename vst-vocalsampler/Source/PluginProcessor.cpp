@@ -358,6 +358,20 @@ void TNVocalSamplerProcessor::run()
             updateStartAndRootLocked (getActiveFrozenBuffer());
         }
 
+        const int expTarget = exportPendingTarget.exchange (-1, std::memory_order_acq_rel);
+        if (expTarget >= 0 && expTarget <= 2)
+        {
+            {
+                const juce::SpinLock::ScopedLockType sl (statusLock);
+                exportStatusText = "Exporting WAV + Ableton preset & sending to Live...";
+            }
+            const auto res = exportAbletonPresetSync ((vocal::AbletonTarget) expTarget, true);
+            {
+                const juce::SpinLock::ScopedLockType sl (statusLock);
+                exportStatusText = res.message;
+            }
+        }
+
         wait (12);
     }
 }
@@ -636,6 +650,54 @@ TNVocalSamplerProcessor::VoiceTelemetry TNVocalSamplerProcessor::getVoiceTelemet
     for (int i = 0; i < kMaxVoices; ++i)
         t.normPos[(size_t) i] = voiceNormPosAtomics[(size_t) i].load (std::memory_order_relaxed);
     return t;
+}
+
+vocal::ExportRequest TNVocalSamplerProcessor::buildExportRequest (vocal::AbletonTarget target) const
+{
+    vocal::ExportRequest req;
+    req.target        = target;
+    req.buf           = getActiveFrozenBuffer();
+    req.playMode      = (vocal::PlayMode) std::clamp ((int) std::lround (apvts.getRawParameterValue ("play_mode")->load()), 0, 1);
+    req.startSample   = currentStartSampleAtomic.load (std::memory_order_relaxed);
+    const float lenS  = apvts.getRawParameterValue ("length_s")->load();
+    req.lengthSamples = (int64_t) std::llround ((double) lenS * std::max (8000.0, currentSampleRate));
+    req.rootMidi      = activeRootMidiIntAtomic.load (std::memory_order_relaxed);
+    req.octaveShift   = (int) std::lround (apvts.getRawParameterValue ("octave")->load());
+    req.snapPitch     = apvts.getRawParameterValue ("snap_pitch")->load() > 0.5f;
+    req.loopOn        = apvts.getRawParameterValue ("loop_mode")->load() > 0.5f;
+    req.attackMs      = apvts.getRawParameterValue ("attack_ms")->load();
+    req.releaseMs     = apvts.getRawParameterValue ("release_ms")->load();
+    req.grainSizeMs   = apvts.getRawParameterValue ("grain_size")->load();
+    req.grainDensity  = apvts.getRawParameterValue ("grain_density")->load();
+
+    const float rootExact = activeRootMidiExactAtomic.load (std::memory_order_relaxed);
+    const float snapCents = req.snapPitch ? (((float) req.rootMidi - rootExact) * 100.0f) : 0.0f;
+    const float userFine  = apvts.getRawParameterValue ("fine_cents")->load();
+    req.fineCents = std::clamp (snapCents + userFine, -50.0f, 50.0f);
+    return req;
+}
+
+vocal::ExportResult TNVocalSamplerProcessor::exportAbletonPresetSync (vocal::AbletonTarget target, bool tryAutoLoadInAbleton)
+{
+    auto req = buildExportRequest (target);
+    auto res = vocal::AbletonExporter::exportPreset (req, tryAutoLoadInAbleton);
+    {
+        const juce::SpinLock::ScopedLockType sl (statusLock);
+        exportStatusText = res.message;
+    }
+    return res;
+}
+
+void TNVocalSamplerProcessor::triggerAbletonExportAsync (vocal::AbletonTarget target)
+{
+    exportPendingTarget.store ((int) target, std::memory_order_release);
+    notify();
+}
+
+juce::String TNVocalSamplerProcessor::getExportStatusText() const
+{
+    const juce::SpinLock::ScopedLockType sl (statusLock);
+    return exportStatusText;
 }
 
 void TNVocalSamplerProcessor::getStateInformation (juce::MemoryBlock& destData)
