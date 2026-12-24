@@ -8,6 +8,8 @@ Max for Live devices, JavaScript engines, and offline synth tone-mapping / envel
 - **`desktop-composing/`**: In-place PresetSwapper, UJAM background stepper, Molecular LCD rewrite, and desktop composing workflow scripts.
 - **`tone-mapper/`**: Standalone **4D Multi-Mode Synth Preset Tone Mapper** + lossless VST2 hosts + mapping & interpolation experiments.
 - **`attack-override/`**: Universal **Synth-Aware Attack Override** (`[TN] Attack Override.amxd`) with acoustically calibrated envelope curves and Pad Assist.
+- **`vst-tonemapper/`**: Native C++20 / JUCE 9 **pure-VST3 + Standalone** Tone Mapper (`Tone Mapper.vst3`, zero VST2) with child VST3 synth hosting, lossless state injection, built-in offline folder analyzer, and MIDI Out mode.
+- **`vst-plugins/`**: Native C++20 / JUCE 9 **pure-VST3 + Standalone** cross-DAW ports of our Max for Live MIDI & morphing devices (`TN Note Dropper.vst3`, `TN Mite.vst3`, `TN Morphling.vst3`, and `TN Morphling Synth.vst3`).
 
 ---
 
