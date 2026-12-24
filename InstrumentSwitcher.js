@@ -1,464 +1,290 @@
 /*
  * Instrument Switcher
- * This script toggles power buttons for instruments in a rack based on user selection
- * Fixed to properly observe rack changes
+ * Toggles Device On for instruments in the immediately following Instrument Rack.
+ * Auto-initializes after Live finishes loading (no manual Refresh required),
+ * stores parameter IDs so track/device moves don't break switching, and supports
+ * 0-based selection (0 .. chains-1) matching Dial Follower.
  */
 
+autowatch = 0;
 inlets = 1;
 outlets = 1;
 
-var devicePath;
-var rack;
-var selectedInstrument = 0;
-var previousInstrument = -1;
-var totalInstruments = 0;
-var instruments = [];
-var maxObj = null;
 var live_api = null;
 var live_observer = null;
-var isInitialized = false;
+var rackId = 0;
+var selectedInstrument = -1;
+var hasSyncedPower = false;
+var totalInstruments = 0;
+var instruments = []; // each: { index, paramIds: [Device On param id, ...] }
+var maxObj = null;
 var isRefreshing = false;
 
-// Initialize when the script loads
+var initTask = new Task(initOnce, this);
+var refreshTask = new Task(doRefresh, this);
+
+function num(v) { return parseFloat(v instanceof Array ? v[v.length - 1] : v) || 0; }
+function str(v) { return String(v instanceof Array ? v[0] : v).replace(/"/g, ""); }
+
+function alive(id) {
+    if (!id) return false;
+    live_api.id = id;
+    return (parseInt(live_api.id, 10) || 0) !== 0;
+}
+
+function go(path) {
+    live_api.path = path;
+    return parseInt(live_api.id, 10) || 0;
+}
+
+function displayStatus(msg) {
+    post("InstrumentSwitcher: " + msg + "\n");
+    if (!maxObj) {
+        try { maxObj = this.patcher.getnamed("status_display"); } catch (e) {}
+    }
+    if (maxObj) {
+        try { maxObj.message("set", msg); } catch (e) {}
+    }
+}
+
+function ensureApi() {
+    if (!live_api) live_api = new LiveAPI();
+    return !!live_api;
+}
+
 function loadbang() {
-    post("Script loaded\n");
-    // Try to find the comment object
-    try {
-        maxObj = this.patcher.getnamed("status_display");
-    } catch (e) {
-        post("Cannot get status_display object: " + e.message + "\n");
-    }
-    
-    displayStatus("Ready. Press Refresh after modifying the rack.");
-    
-    // Initialize the LiveAPI
-    initializeLiveAPI();
+    try { maxObj = this.patcher.getnamed("status_display"); } catch (e) {}
+    displayStatus("Starting...");
+    initTask.cancel();
+    initTask.schedule(500);
 }
 
-// Initialize the Live API
-function initializeLiveAPI() {
+function initOnce() {
+    if (!ensureApi()) { initTask.schedule(500); return; }
+    var ok = false;
     try {
-        if (!live_api) {
-            live_api = new LiveAPI();
-            post("LiveAPI initialized\n");
-        }
+        ok = setupRackControl();
     } catch (e) {
-        post("Error initializing LiveAPI: " + e.message + "\n");
+        ok = false;
     }
-}
-
-// The callback function that gets triggered when the rack changes
-// This must be a named function to work properly with the LiveAPI observer
-function liveApiCallback(args) {
-    // Filter out id and path change notifications
-    if (args[0] === "id" || args[0] === "path") {
+    if (!ok) {
+        initTask.schedule(500);
         return;
     }
-    
-    post("LiveAPI callback received: " + args.join(" ") + "\n");
-    
+    refreshRack(false);
+}
+
+function liveApiCallback(args) {
+    if (!args || args[0] === "id" || args[0] === "path") return;
     if (!isRefreshing) {
-        post("Change detected in rack, refreshing...\n");
-        
-        // Use a small delay to avoid immediate refresh during API operations
-        // which can cause crashes or race conditions
-        var task = new Task(function() {
-            refreshRack();
-        });
-        task.schedule(100); // 100ms delay
+        refreshTask.cancel();
+        refreshTask.schedule(150);
     }
 }
 
-// Display status messages
-function displayStatus(msg) {
-    post("Status: " + msg + "\n");
-    if (maxObj) {
-        try {
-            maxObj.message("set", msg);
-        } catch (e) {
-            post("Error setting status message: " + e.message + "\n");
-        }
-    }
+function doRefresh() {
+    if (setupRackControl()) refreshRack(false);
 }
 
-// Handle incoming messages
+function bang() {
+    if (!ensureApi()) return;
+    if (setupRackControl()) refreshRack(true);
+}
+
 function anything() {
     var a = arrayfromargs(messagename, arguments);
-    post("Received message: " + a.join(" ") + "\n");
-    
-    // Make sure LiveAPI is initialized
-    initializeLiveAPI();
-    
+    if (!ensureApi()) return;
+
     if (a[0] === "getpath" && a[1] === "this_device") {
-        post("Setting up rack control\n");
-        setupRackControl();
-    } else if (a[0] === "select" && a.length > 1) {
-        // Handle instrument selection
-        var index = parseInt(a[1]);
-        if (!isNaN(index) && index >= 0) {
-            selectInstrument(index);
-        }
-    } else {
-        // Treat as refresh button press
-        post("Refreshing rack\n");
-        setupRackControl(); // First make sure we have the rack
-        refreshRack();
+        initTask.cancel();
+        initTask.schedule(500);
+        return;
     }
-    
-    // Send a bang out to confirm processing
-    outlet(0, "bang");
+    if (a[0] === "select" && a.length > 1) {
+        var idx = parseInt(a[1], 10);
+        if (!isNaN(idx) && idx >= 0) selectInstrument(idx);
+        return;
+    }
+    // Refresh button press or any other trigger
+    if (setupRackControl()) refreshRack(true);
 }
 
-// Set up control of the rack
 function setupRackControl() {
-    try {
-        if (!live_api) {
-            initializeLiveAPI();
-            if (!live_api) {
-                displayStatus("Error: Could not initialize Live API");
-                return;
-            }
-        }
-        
-        // Get this device's path
-        live_api.path = "this_device";
-        devicePath = live_api.path;
-        post("This device path: " + devicePath + "\n");
-        
-        // Look for the instrument rack that follows this device
-        live_api.goto("canonical_parent");
-        var trackPath = live_api.path;
-        post("Track path: " + trackPath + "\n");
-        
-        var deviceCount = live_api.getcount("devices");
-        post("Total devices in track: " + deviceCount + "\n");
-        
-        // Reset to track
-        live_api.path = trackPath;
-        
-        // Find this device's index
-        var thisDeviceId = -1;
-        for (var i = 0; i < deviceCount; i++) {
-            live_api.path = trackPath;
-            live_api.goto("devices", i);
-            post("Checking device " + i + ": " + live_api.path + "\n");
-            
-            if (live_api.path === devicePath) {
-                thisDeviceId = i;
-                post("Found this device at index: " + thisDeviceId + "\n");
-                break;
-            }
-        }
-        
-        if (thisDeviceId >= 0 && thisDeviceId < deviceCount - 1) {
-            // Go to the next device which should be the instrument rack
-            live_api.path = trackPath;
-            live_api.goto("devices", thisDeviceId + 1);
-            
-            var nextDeviceClass = live_api.get("class_name");
-            post("Next device class: " + nextDeviceClass + "\n");
-            
-            // Check if it's an instrument rack
-            if (nextDeviceClass[0] === "InstrumentGroupDevice" || 
-                nextDeviceClass[0] === "RackDevice" || 
-                nextDeviceClass[0] === "InstrumentRack") {
-                rack = live_api.path;
-                
-                // Now we've found the rack - set up observation
-                setupRackObserver();
-                
-                displayStatus("Found instrument rack. Press Refresh to initialize.");
-                isInitialized = true;
-            } else {
-                displayStatus("Error: Device after this one is not an instrument rack!");
-            }
-        } else {
-            displayStatus("Error: This device must be directly before an instrument rack!");
-        }
-    } catch (e) {
-        post("Setup error: " + e.message + "\n");
-        displayStatus("Setup error: " + e.message);
+    if (!ensureApi()) return false;
+    if (!go("this_device")) return false;
+    var devPath = str(live_api.unquotedpath);
+    var m = /^(.* devices )(\d+)$/.exec(devPath);
+    if (!m) {
+        displayStatus("Error: Could not resolve device index");
+        return false;
     }
+    var nextPath = m[1] + (parseInt(m[2], 10) + 1);
+    var nextId = go(nextPath);
+    if (!nextId) {
+        displayStatus("Error: Place directly before an Instrument Rack");
+        return false;
+    }
+    var canHaveChains = num(live_api.get("can_have_chains")) === 1;
+    var cls = str(live_api.get("class_name"));
+    if (!canHaveChains && cls !== "InstrumentGroupDevice" && cls !== "RackDevice" && cls !== "InstrumentRack") {
+        displayStatus("Error: Next device is not an Instrument Rack");
+        return false;
+    }
+
+    if (rackId !== nextId) {
+        rackId = nextId;
+        setupRackObserver(nextPath);
+    }
+    return true;
 }
 
-// Set up observation of the rack
-function setupRackObserver() {
-    // First clean up any existing observer
+function setupRackObserver(rackPath) {
     if (live_observer) {
-        delete live_observer;
+        try { live_observer.property = ""; } catch (e) {}
         live_observer = null;
     }
-    
     try {
-        // Create a new LiveAPI object specifically for observing
-        live_observer = new LiveAPI(liveApiCallback);
-        
-        if (rack) {
-            // Set the path to the rack we want to observe
-            live_observer.path = rack;
-            post("Observer set to path: " + live_observer.path + "\n");
-            
-            // Make sure this is indeed a rack
-            var canHaveChains = live_observer.get("can_have_chains");
-            if (canHaveChains && canHaveChains[0] === 1) {
-                // Setup the actual observer for two key properties
-                // that might change when rack instruments change
-                live_observer.property = "chains"; // Will fire when chains are added/removed
-                post("Observing chains property\n");
-                
-                // The observer is now active and will call liveApiCallback
-                // when changes occur to the observed properties
-            } else {
-                post("Warning: Selected device cannot have chains\n");
-            }
-        } else {
-            post("Cannot setup observer - no rack path available\n");
+        live_observer = new LiveAPI(liveApiCallback, rackPath);
+        live_observer.property = "chains";
+    } catch (e) {
+        post("InstrumentSwitcher observer error: " + e.message + "\n");
+    }
+}
+
+function readSelectorValue() {
+    try {
+        var box = this.patcher.getnamed("instrument_selector") || this.patcher.getnamed("obj-selector");
+        if (box) {
+            var v = box.getvalueof();
+            var n = parseInt(v instanceof Array ? v[0] : v, 10);
+            if (!isNaN(n) && n >= 0) return n;
         }
-    } catch (e) {
-        post("Error setting up rack observer: " + e.message + "\n");
-    }
+    } catch (e) {}
+    return 0;
 }
 
-// Get the number of chains in the rack
-function getChainCount() {
-    try {
-        live_api.path = rack;
-        var count = live_api.getcount("chains");
-        post("Chain count: " + count + "\n");
-        return count;
-    } catch (e) {
-        post("Error getting chain count: " + e.message + "\n");
-        return 0;
+function findDeviceOnParam(devPath) {
+    if (!go(devPath)) return 0;
+    var pCount = num(live_api.getcount("parameters"));
+    for (var k = 0; k < pCount; k++) {
+        var pid = go(devPath + " parameters " + k);
+        if (pid && str(live_api.get("name")) === "Device On") return pid;
     }
+    return 0;
 }
 
-// Refresh the rack information
-function refreshRack() {
-    if (!rack) {
-        displayStatus("Error: No instrument rack found!");
-        return;
+function refreshRack(applyPower) {
+    if (!rackId || !alive(rackId)) {
+        if (!setupRackControl()) return;
+        if (!alive(rackId)) return;
     }
-    
-    // Prevent recursive refreshes
-    if (isRefreshing) {
-        post("Already refreshing, ignoring request\n");
-        return;
-    }
-    
+    if (isRefreshing) return;
     isRefreshing = true;
-    
+
     try {
-        // Go to the rack
-        live_api.path = rack;
-        
-        // Get all chains in the rack
+        var rackPath = str(live_api.unquotedpath);
+        var chainCount = num(live_api.getcount("chains"));
         instruments = [];
-        try {
-            var chainCount = getChainCount();
-            totalInstruments = chainCount;
-            post("Found " + chainCount + " chains in the rack\n");
-            displayStatus("Found " + chainCount + " instruments in the rack");
-            
-            // For each chain, get its devices
-            for (var i = 0; i < chainCount; i++) {
-                try {
-                    live_api.path = rack;
-                    live_api.goto("chains", i);
-                    
-                    var chainDevices = [];
-                    var deviceCount = live_api.getcount("devices");
-                    post("Chain " + i + " has " + deviceCount + " devices\n");
-                    
-                    for (var j = 0; j < deviceCount; j++) {
-                        try {
-                            live_api.path = rack;
-                            live_api.goto("chains", i);
-                            live_api.goto("devices", j);
-                            
-                            // Store device info
-                            var deviceInfo = {
-                                path: live_api.path,
-                                name: "Device " + j
-                            };
-                            
-                            try {
-                                var nameResult = live_api.get("name");
-                                if (nameResult && nameResult.length > 0) {
-                                    deviceInfo.name = nameResult[0];
-                                }
-                                post("Device name: " + deviceInfo.name + "\n");
-                            } catch (e) {
-                                post("Warning: Couldn't get device name: " + e.message + "\n");
-                            }
-                            
-                            chainDevices.push(deviceInfo);
-                        } catch (e) {
-                            post("Warning: Error processing device: " + e.message + "\n");
-                        }
-                    }
-                    
-                    instruments.push({
-                        index: i,
-                        devices: chainDevices
-                    });
-                } catch (e) {
-                    post("Error processing chain " + i + ": " + e.message + "\n");
-                }
+        totalInstruments = chainCount;
+
+        for (var i = 0; i < chainCount; i++) {
+            var chainPath = rackPath + " chains " + i;
+            if (!go(chainPath)) {
+                instruments.push({ index: i, paramIds: [] });
+                continue;
             }
-            
-            // Initially turn off all instruments except the selected one
-            if (instruments.length > 0) {
-                // Reset the selected instrument if it's out of range
-                if (selectedInstrument >= instruments.length) {
-                    selectedInstrument = 0;
-                }
-                
-                // Turn all instruments off first
-                turnAllInstrumentsOff();
-                
-                // Then turn on the selected one
-                turnInstrumentOn(selectedInstrument);
-                
-                // Set the previously selected instrument
-                previousInstrument = selectedInstrument;
-                
-                // Output the total number of instruments
-                outlet(0, "count", totalInstruments);
-            } else {
-                displayStatus("No instruments found in the rack");
+            var devCount = num(live_api.getcount("devices"));
+            var paramIds = [];
+            for (var j = 0; j < devCount; j++) {
+                var pid = findDeviceOnParam(chainPath + " devices " + j);
+                if (pid) paramIds.push(pid);
             }
-        } catch (e) {
-            post("Error getting chains: " + e.message + "\n");
-            displayStatus("Error: Unable to access chains in the rack");
+            instruments.push({ index: i, paramIds: paramIds });
+        }
+
+        if (totalInstruments > 0) {
+            outlet(0, "count", totalInstruments - 1);
+            if (selectedInstrument < 0 || selectedInstrument >= totalInstruments) {
+                selectedInstrument = readSelectorValue();
+                if (selectedInstrument < 0 || selectedInstrument >= totalInstruments) selectedInstrument = 0;
+            }
+            if (applyPower) {
+                applyExclusive(selectedInstrument);
+                hasSyncedPower = true;
+            }
+            displayStatus("Ready: " + totalInstruments + " instruments (active: " + (selectedInstrument + 1) + ")");
+        } else {
+            displayStatus("No instruments found in rack");
         }
     } catch (e) {
         displayStatus("Refresh error: " + e.message);
     }
-    
-    // Make sure to reset the flag
+
     isRefreshing = false;
 }
 
-// Turn all instruments off
-function turnAllInstrumentsOff() {
-    post("Turning all instruments off\n");
-    
+function setChainPower(index, on) {
+    if (index < 0 || index >= instruments.length) return true;
+    var pids = instruments[index].paramIds;
+    var val = on ? 1 : 0;
+    for (var j = 0; j < pids.length; j++) {
+        if (!alive(pids[j])) return false; // stale, caller should refresh
+        if (num(live_api.get("value")) !== val) live_api.set("value", val);
+    }
+    return true;
+}
+
+function applyExclusive(target) {
     for (var i = 0; i < instruments.length; i++) {
-        toggleInstrumentPower(i, false);
+        if (i !== target) setChainPower(i, false);
     }
+    setChainPower(target, true);
 }
 
-// Turn a specific instrument on
-function turnInstrumentOn(index) {
-    post("Turning instrument " + index + " on\n");
-    
-    if (index >= 0 && index < instruments.length) {
-        toggleInstrumentPower(index, true);
-    }
-}
-
-// Select an instrument and update power states
 function selectInstrument(index) {
-    if (!isInitialized || index < 0 || index >= totalInstruments) {
-        post("Invalid instrument selection: " + index + "\n");
-        return;
+    if (!rackId || !alive(rackId) || totalInstruments === 0) {
+        if (!setupRackControl()) return;
+        refreshRack(false);
     }
-    
-    post("Selecting instrument: " + index + "\n");
-    
-    // Store the previous instrument for efficiency
-    previousInstrument = selectedInstrument;
+    if (totalInstruments === 0) return;
+    if (index < 0) index = 0;
+    if (index >= totalInstruments) index = totalInstruments - 1;
+
+    var prev = selectedInstrument;
     selectedInstrument = index;
-    
-    // Turn off the previously selected instrument
-    if (previousInstrument >= 0 && previousInstrument < instruments.length) {
-        toggleInstrumentPower(previousInstrument, false);
+
+    if (!hasSyncedPower || prev < 0 || prev >= totalInstruments) {
+        // First switch since load: enforce single active chain cleanly
+        applyExclusive(index);
+        hasSyncedPower = true;
+    } else if (prev !== index) {
+        var ok1 = setChainPower(prev, false);
+        var ok2 = setChainPower(index, true);
+        if (!ok1 || !ok2) {
+            refreshRack(false);
+            if (index >= totalInstruments) index = totalInstruments - 1;
+            selectedInstrument = index;
+            applyExclusive(index);
+            hasSyncedPower = true;
+        }
+    } else {
+        // Same index requested: ensure it's actually powered on
+        if (!setChainPower(index, true)) {
+            refreshRack(false);
+            applyExclusive(index);
+            hasSyncedPower = true;
+        }
     }
-    
-    // Turn on the newly selected instrument
-    toggleInstrumentPower(selectedInstrument, true);
-    
-    // Update status display
     displayStatus("Instrument " + (selectedInstrument + 1) + " of " + totalInstruments + " active");
 }
 
-// Toggle power for a specific instrument
-function toggleInstrumentPower(instrumentIndex, shouldBeOn) {
-    if (instrumentIndex < 0 || instrumentIndex >= instruments.length) {
-        post("Invalid instrument index: " + instrumentIndex + "\n");
-        return;
-    }
-    
-    var instrument = instruments[instrumentIndex];
-    post("Setting instrument " + instrumentIndex + " to " + (shouldBeOn ? "ON" : "OFF") + "\n");
-    
-    // For each device in the chain
-    for (var j = 0; j < instrument.devices.length; j++) {
-        var device = instrument.devices[j];
-        
-        try {
-            // Set the path to the device
-            live_api.path = device.path;
-            
-            // Find the device's parameters
-            var paramCount = 0;
-            
-            try {
-                paramCount = live_api.getcount("parameters");
-            } catch (e) {
-                post("Error getting parameter count: " + e.message + "\n");
-            }
-            
-            var toggled = false;
-            
-            // Find the power parameter
-            for (var k = 0; k < paramCount; k++) {
-                try {
-                    live_api.path = device.path;
-                    live_api.goto("parameters", k);
-                    
-                    var paramName = "";
-                    try {
-                        var nameResult = live_api.get("name");
-                        if (nameResult && nameResult.length > 0) {
-                            paramName = nameResult[0];
-                        }
-                        
-                        // Check for any parameter that could be the power button
-                        if (paramName === "Device On") {
-                            
-                            try {
-                                live_api.set("value", shouldBeOn ? 1 : 0);
-                                post("Set parameter " + paramName + " to " + (shouldBeOn ? "ON" : "OFF") + "\n");
-                                toggled = true;
-                                break;
-                            } catch (e) {
-                                post("Error setting parameter value: " + e.message + "\n");
-                            }
-                        }
-                    } catch (e) {
-                        post("Error getting parameter name: " + e.message + "\n");
-                    }
-                } catch (e) {
-                    post("Error accessing parameter " + k + ": " + e.message + "\n");
-                }
-            }
-            
-            if (!toggled) {
-                // Try the activated property as fallback
-                try {
-                    live_api.path = device.path;
-                    live_api.set("activated", shouldBeOn ? 1 : 0);
-                    post("Set activated property to " + (shouldBeOn ? "ON" : "OFF") + "\n");
-                } catch (e) {
-                    post("Could not toggle device " + device.name + "\n");
-                }
-            }
-        } catch (e) {
-            post("Error accessing device: " + e.message + "\n");
-        }
+function notifydeleted() {
+    initTask.cancel();
+    refreshTask.cancel();
+    if (live_observer) {
+        try { live_observer.property = ""; } catch (e) {}
+        live_observer = null;
     }
 }
 
-// Initialize on load
 loadbang();

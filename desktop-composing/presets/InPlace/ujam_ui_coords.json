@@ -1,0 +1,12 @@
+{
+  "SE-BRAAASS": {
+    "prev": [0.3365, 0.0666],
+    "next": [0.3548, 0.0666],
+    "notes": "Calibrated on SE-BRAAASS JUCE* child client (1040x608 logical / 1560x912 at 150% DPI)."
+  },
+  "SE-STRIIIINGS": {
+    "prev": [0.3363, 0.0666],
+    "next": [0.3550, 0.0666],
+    "notes": "Calibrated on SE-STRIIIINGS JUCE* child client (1040x608 logical / 1560x912 at 150% DPI)."
+  }
+}
