@@ -7,6 +7,8 @@ __pycache__/
 vst-tonemapper/build/
 vst-plugins/build/
 vst-vocalsampler/build/
+vst-drumcell/build/
+vst-drumcell/data/
 *.obj
 *.pdb
 *.lib

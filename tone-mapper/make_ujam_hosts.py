@@ -34,17 +34,24 @@ USER_LIB_DIR = (
     r"\Max Instrument\Tone Mapper"
 )
 
+# (inst_id, title, dll_path, accent_rgba, key_idx, latch_idx, t2_name, t2_idx, t2_kind)
+# t2_kind: "toggle" (0/1 -> 0.0/1.0) or "speed" (0/1/2 Half/Normal/Double -> 0.0/0.5/1.0)
 INSTRUMENTS = [
-    ("SE-BRAAASS",    "UJAM BRAAASS",    "C:/Vst/UJAM/SE-BRAAASS.dll",    [0.95, 0.72, 0.30, 1.0]),
-    ("SE-STRIIIINGS", "UJAM STRIIIINGS", "C:/Vst/UJAM/SE-STRIIIINGS.dll", [0.85, 0.55, 0.95, 1.0]),
-    ("VB-DANDY",      "UJAM VB-DANDY",   "C:/Vst/UJAM/VB-DANDY.dll",      [0.45, 0.85, 0.65, 1.0]),
-    ("VB-MELLOW",     "UJAM VB-MELLOW",  "C:/Vst/UJAM/VB-MELLOW.dll",     [0.55, 0.88, 0.55, 1.0]),
-    ("VG-AMBER2",     "UJAM VG-AMBER2",  "C:/Vst/UJAM/VG-AMBER2.dll",     [0.98, 0.62, 0.32, 1.0]),
-    ("VG-SPARKLE2",   "UJAM VG-SPARKLE", "C:/Vst/UJAM/VG-SPARKLE2.dll",   [0.45, 0.82, 0.98, 1.0]),
+    ("SE-BRAAASS",    "UJAM BRAAASS",    "C:/Vst/UJAM/SE-BRAAASS.dll",    [0.95, 0.72, 0.30, 1.0], 5, 2, "Speed",       4,  "speed"),
+    ("SE-STRIIIINGS", "UJAM STRIIIINGS", "C:/Vst/UJAM/SE-STRIIIINGS.dll", [0.85, 0.55, 0.95, 1.0], 5, 2, "Speed",       4,  "speed"),
+    ("VB-DANDY",      "UJAM VB-DANDY",   "C:/Vst/UJAM/VB-DANDY.dll",      [0.45, 0.85, 0.65, 1.0], 9, 5, "DropD",       11, "toggle"),
+    ("VB-MELLOW",     "UJAM VB-MELLOW",  "C:/Vst/UJAM/VB-MELLOW.dll",     [0.55, 0.88, 0.55, 1.0], 9, 5, "DropD",       11, "toggle"),
+    ("VG-AMBER2",     "UJAM VG-AMBER2",  "C:/Vst/UJAM/VG-AMBER2.dll",     [0.98, 0.62, 0.32, 1.0], 2, 3, "Open Chords", 4,  "toggle"),
+    ("VG-SPARKLE2",   "UJAM VG-SPARKLE", "C:/Vst/UJAM/VG-SPARKLE2.dll",   [0.45, 0.82, 0.98, 1.0], 2, 3, "Open Chords", 4,  "toggle"),
+]
+
+SONGKEY_ENUM = [
+    "-", "C / Am", "C# / Bbm", "D / Bm", "Eb / Cm", "E / C#m", "F / Dm",
+    "F# / Ebm", "G / Em", "Ab / Fm", "A / F#m", "Bb / Gm", "B / Abm",
 ]
 
 
-def build_patcher(inst_id, title, dll_path, accent_rgba):
+def build_patcher(inst_id, title, dll_path, accent_rgba, key_param_idx, latch_idx, t2_name, t2_idx, t2_kind):
     boxes = [
         # Title
         {
@@ -106,15 +113,105 @@ def build_patcher(inst_id, title, dll_path, accent_rgba):
                 "varname": "OutputGain",
             }
         },
+        # Auto-synced SongKey + ID75 UJAM Toggle Controls (CC 80 = Latch, CC 81 = per-plugin toggle)
+        {
+            "box": {
+                "fontname": "Ableton Sans Medium", "fontsize": 9.0,
+                "id": "obj-key-lbl", "maxclass": "comment", "numinlets": 1, "numoutlets": 0,
+                "patching_rect": [20.0, 415.0, 52.0, 18.0], "presentation": 1,
+                "presentation_rect": [10.0, 106.0, 46.0, 18.0],
+                "text": "Key", "textcolor": [0.78, 0.82, 0.88, 1.0],
+            }
+        },
+        {
+            "box": {
+                "id": "obj-songkey", "maxclass": "live.menu",
+                "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"],
+                "parameter_enable": 1, "patching_rect": [80.0, 415.0, 90.0, 18.0],
+                "presentation": 1, "presentation_rect": [42.0, 106.0, 138.0, 16.0],
+                "saved_attribute_attributes": {
+                    "valueof": {
+                        "parameter_enum": SONGKEY_ENUM,
+                        "parameter_initial": [0.0], "parameter_initial_enable": 1,
+                        "parameter_longname": "SongKey", "parameter_mmax": 12,
+                        "parameter_shortname": "SongKey", "parameter_type": 2,
+                    }
+                },
+                "varname": "SongKey",
+            }
+        },
+        {"box": {"id": "obj-key-div", "maxclass": "newobj", "numinlets": 2, "numoutlets": 1, "outlettype": ["float"], "patching_rect": [80.0, 445.0, 36.0, 22.0], "text": "/ 12."}},
+        {"box": {"id": "obj-key-prep", "maxclass": "newobj", "numinlets": 1, "numoutlets": 1, "outlettype": [""], "patching_rect": [80.0, 475.0, 74.0, 22.0], "text": f"prepend {key_param_idx}"}},
+        {"box": {"id": "obj-key-trig", "maxclass": "newobj", "numinlets": 1, "numoutlets": 1, "outlettype": ["bang"], "patching_rect": [420.0, 235.0, 24.0, 22.0], "text": "t b"}},
+        {"box": {"id": "obj-key-del", "maxclass": "newobj", "numinlets": 2, "numoutlets": 1, "outlettype": ["bang"], "patching_rect": [420.0, 265.0, 54.0, 22.0], "text": "delay 80"}},
+        # CC 80 -> Latch toggle
+        {
+            "box": {
+                "id": "obj-latch", "maxclass": "live.text", "mode": 1,
+                "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""],
+                "parameter_enable": 1, "patching_rect": [200.0, 490.0, 66.0, 20.0],
+                "presentation": 1, "presentation_rect": [10.0, 128.0, 78.0, 20.0],
+                "saved_attribute_attributes": {
+                    "valueof": {
+                        "parameter_enum": ["Off", "On"],
+                        "parameter_initial": [0.0], "parameter_initial_enable": 1,
+                        "parameter_longname": "Latch", "parameter_mmax": 1,
+                        "parameter_shortname": "Latch", "parameter_type": 2,
+                    }
+                },
+                "text": "Latch", "texton": "Latch ON", "varname": "Latch",
+            }
+        },
+        {"box": {"id": "obj-latch-prep", "maxclass": "newobj", "numinlets": 1, "numoutlets": 1, "outlettype": [""], "patching_rect": [200.0, 520.0, 74.0, 22.0], "text": f"prepend {latch_idx}"}},
+        # CC 81 -> Per-plugin toggle (Speed / DropD / Open Chords)
+        (
+            {
+                "box": {
+                    "id": "obj-t2", "maxclass": "live.menu",
+                    "numinlets": 1, "numoutlets": 3, "outlettype": ["", "", "float"],
+                    "parameter_enable": 1, "patching_rect": [300.0, 490.0, 86.0, 18.0],
+                    "presentation": 1, "presentation_rect": [94.0, 130.0, 86.0, 16.0],
+                    "saved_attribute_attributes": {
+                        "valueof": {
+                            "parameter_enum": ["Half", "Normal", "Double"],
+                            "parameter_initial": [1.0], "parameter_initial_enable": 1,
+                            "parameter_longname": t2_name, "parameter_mmax": 2,
+                            "parameter_shortname": t2_name, "parameter_type": 2,
+                        }
+                    },
+                    "varname": t2_name.replace(" ", ""),
+                }
+            }
+            if t2_kind == "speed"
+            else {
+                "box": {
+                    "id": "obj-t2", "maxclass": "live.text", "mode": 1,
+                    "numinlets": 1, "numoutlets": 2, "outlettype": ["", ""],
+                    "parameter_enable": 1, "patching_rect": [300.0, 490.0, 86.0, 20.0],
+                    "presentation": 1, "presentation_rect": [94.0, 128.0, 86.0, 20.0],
+                    "saved_attribute_attributes": {
+                        "valueof": {
+                            "parameter_enum": ["Off", "On"],
+                            "parameter_initial": [0.0], "parameter_initial_enable": 1,
+                            "parameter_longname": t2_name, "parameter_mmax": 1,
+                            "parameter_shortname": t2_name, "parameter_type": 2,
+                        }
+                    },
+                    "text": t2_name, "texton": f"{t2_name} ON", "varname": t2_name.replace(" ", ""),
+                }
+            }
+        ),
+        {"box": {"id": "obj-t2-div", "maxclass": "newobj", "numinlets": 2, "numoutlets": 1, "outlettype": ["float"], "patching_rect": [300.0, 520.0, 40.0, 22.0], "text": "/ 2." if t2_kind == "speed" else "/ 1."}},
+        {"box": {"id": "obj-t2-prep", "maxclass": "newobj", "numinlets": 1, "numoutlets": 1, "outlettype": [""], "patching_rect": [300.0, 550.0, 74.0, 22.0], "text": f"prepend {t2_idx}"}},
         # Status label
         {
             "box": {
-                "bgcolor": [0.14, 0.15, 0.17, 1.0], "fontname": "Ableton Sans Medium", "fontsize": 9.0,
+                "bgcolor": [0.14, 0.15, 0.17, 1.0], "fontname": "Ableton Sans Medium", "fontsize": 8.0,
                 "id": "obj-status", "maxclass": "comment", "numinlets": 1, "numoutlets": 0,
-                "patching_rect": [20.0, 455.0, 240.0, 22.0], "presentation": 1,
-                "presentation_rect": [10.0, 114.0, 170.0, 38.0],
-                "text": f"{inst_id} ready (Tone Mapper + Attack Override)",
-                "textcolor": [0.85, 0.90, 0.96, 1.0],
+                "patching_rect": [20.0, 560.0, 240.0, 20.0], "presentation": 1,
+                "presentation_rect": [10.0, 152.0, 170.0, 15.0],
+                "text": f"{inst_id} (Auto Key + CC80/81)",
+                "textcolor": [0.75, 0.82, 0.90, 1.0],
             }
         },
         # MIDI input -> midiparse -> midievent for [vst~]
@@ -187,6 +284,19 @@ def build_patcher(inst_id, title, dll_path, accent_rgba):
         {"patchline": {"source": ["obj-rx-patch", 0], "destination": ["obj-route-patch", 0]}},
         {"patchline": {"source": ["obj-route-patch", 0], "destination": ["obj-prep-read", 0]}},
         {"patchline": {"source": ["obj-prep-read", 0], "destination": ["obj-vst", 0]}},
+        # Re-apply SongKey 80ms after .fxb preset load so Tone Mapper never resets key
+        {"patchline": {"source": ["obj-route-patch", 0], "destination": ["obj-key-trig", 0]}},
+        {"patchline": {"source": ["obj-key-trig", 0], "destination": ["obj-key-del", 0]}},
+        {"patchline": {"source": ["obj-key-del", 0], "destination": ["obj-songkey", 0]}},
+        {"patchline": {"source": ["obj-songkey", 0], "destination": ["obj-key-div", 0]}},
+        {"patchline": {"source": ["obj-key-div", 0], "destination": ["obj-key-prep", 0]}},
+        {"patchline": {"source": ["obj-key-prep", 0], "destination": ["obj-vst", 0]}},
+        # Latch & per-plugin toggle wiring -> [vst~]
+        {"patchline": {"source": ["obj-latch", 0], "destination": ["obj-latch-prep", 0]}},
+        {"patchline": {"source": ["obj-latch-prep", 0], "destination": ["obj-vst", 0]}},
+        {"patchline": {"source": ["obj-t2", 0], "destination": ["obj-t2-div", 0]}},
+        {"patchline": {"source": ["obj-t2-div", 0], "destination": ["obj-t2-prep", 0]}},
+        {"patchline": {"source": ["obj-t2-prep", 0], "destination": ["obj-vst", 0]}},
         {"patchline": {"source": ["obj-rx-param", 0], "destination": ["obj-route-param", 0]}},
         {"patchline": {"source": ["obj-route-param", 0], "destination": ["obj-vst", 0]}},
         # Attack Override onset swell wiring
@@ -234,6 +344,9 @@ def build_patcher(inst_id, title, dll_path, accent_rgba):
                 "obj-open-btn": ["Open UI", "OpenUI", 0],
                 "obj-close-btn": ["Close UI", "CloseUI", 0],
                 "obj-gain": ["Output Gain", "Gain", 0],
+                "obj-songkey": ["SongKey", "SongKey", 0],
+                "obj-latch": ["Latch", "Latch", 0],
+                "obj-t2": [t2_name, t2_name, 0],
                 "parameterbanks": {"0": {"index": 0, "name": "", "parameters": ["-", "-", "-", "-", "-", "-", "-", "-"]}},
                 "inherited_shortname": 1,
             },
@@ -250,9 +363,9 @@ def main():
     os.makedirs(HOSTS_DIR, exist_ok=True)
     os.makedirs(USER_LIB_DIR, exist_ok=True)
 
-    for inst_id, title, dll_path, accent in INSTRUMENTS:
+    for inst_id, title, dll_path, accent, key_idx, latch_idx, t2_name, t2_idx, t2_kind in INSTRUMENTS:
         fname = f"[TN] UJAM {inst_id}.amxd"
-        payload = json.dumps(build_patcher(inst_id, title, dll_path, accent), indent=2).encode("utf-8") + b"\n"
+        payload = json.dumps(build_patcher(inst_id, title, dll_path, accent, key_idx, latch_idx, t2_name, t2_idx, t2_kind), indent=2).encode("utf-8") + b"\n"
         out = header + b"ptch" + struct.pack("<I", len(payload)) + payload
         p1 = os.path.join(HOSTS_DIR, fname)
         p2 = os.path.join(USER_LIB_DIR, fname)

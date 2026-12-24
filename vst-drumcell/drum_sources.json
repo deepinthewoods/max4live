@@ -1,0 +1,124 @@
+{
+  "packs": [
+    {
+      "slug": "boochi44-free-drum-samples",
+      "url": "https://github.com/Boochi44/free-drum-samples.git",
+      "commit": "77ba31428a079dd8f17c8e144c1e649ea0a198b3",
+      "license": "CC0-1.0",
+      "description": "Trap/hip-hop/vintage one-shots",
+      "status": "ok",
+      "audio_files": 57,
+      "size_mb": 3.78
+    },
+    {
+      "slug": "oramics-sampled",
+      "url": "https://github.com/Oramics/sampled.git",
+      "commit": "84d3405e107ad52986e7ca99af6a4ed3efe205de",
+      "license": "Open / Public Domain (see repo)",
+      "description": "Classic hardware drum machines (CR-78, LM-2, TR-505, TR-909, etc.)",
+      "status": "ok",
+      "audio_files": 3051,
+      "size_mb": 177.15
+    },
+    {
+      "slug": "tidalcycles-dirt-samples",
+      "url": "https://github.com/tidalcycles/Dirt-Samples.git",
+      "commit": "c74fc80f8db8038f6a33648ffef5ac00a07ad402",
+      "license": "Open / Mixed CC (see repo)",
+      "description": "Classic 1,800+ drum/percussion/electronic one-shots",
+      "status": "ok",
+      "audio_files": 2040,
+      "size_mb": 233.42
+    },
+    {
+      "slug": "gregharvey-drum-samples",
+      "url": "https://github.com/gregharvey/drum-samples.git",
+      "commit": "ea524c8a952545fc099565426fc673e79076136f",
+      "license": "Open (see repo LICENSE)",
+      "description": "Large multi-kit drum one-shot collection",
+      "status": "ok",
+      "audio_files": 360,
+      "size_mb": 315.31
+    },
+    {
+      "slug": "tictokmen-moogdrums1",
+      "url": "https://github.com/sfzinstruments/TicTokMen.Moogdrums1.git",
+      "commit": "4c35fc37defe48942e44c2d3f9a78e7e81acc177",
+      "license": "Free (see repo)",
+      "description": "Analog Moog drum one-shots",
+      "status": "ok",
+      "audio_files": 79,
+      "size_mb": 2.28
+    },
+    {
+      "slug": "tictokmen-retrodrums1",
+      "url": "https://github.com/sfzinstruments/TicTokMen.RetroDrums1.git",
+      "commit": "0d1ba0a79f7616b302deb762f7390ba3c3cd1662",
+      "license": "Free (see repo)",
+      "description": "Retro drum machine one-shots",
+      "status": "ok",
+      "audio_files": 70,
+      "size_mb": 2.64
+    },
+    {
+      "slug": "sfz-body-percussion",
+      "url": "https://github.com/sfzinstruments/body_percussion.git",
+      "commit": "4ac9d8966679c648b62fa10a188179e186b97f24",
+      "license": "CC0-1.0",
+      "description": "Claps, snaps, stomps, body percussion",
+      "status": "ok",
+      "audio_files": 202,
+      "size_mb": 61.69
+    },
+    {
+      "slug": "karoryfer-frankensnare",
+      "url": "https://github.com/sfzinstruments/karoryfer.frankensnare.git",
+      "commit": "9151c2d79fcbb73c65d63f78918d4ba7abc91a81",
+      "license": "CC0-1.0",
+      "description": "Multi-character snare collection",
+      "status": "ok",
+      "audio_files": 3580,
+      "size_mb": 358.47
+    },
+    {
+      "slug": "karoryfer-big-rusty-drums",
+      "url": "https://github.com/sfzinstruments/karoryfer.big-rusty-drums.git",
+      "commit": "f07ce00df34a46b6b08375be56fe116cf15782bc",
+      "license": "CC0-1.0",
+      "description": "Roomy indie/lo-fi acoustic drum kit",
+      "status": "ok",
+      "audio_files": 4466,
+      "size_mb": 706.18
+    },
+    {
+      "slug": "karoryfer-swirly-drums",
+      "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums.git",
+      "commit": "c40dafe0011cb2e54c0c220ff0fa308a11fc60f5",
+      "license": "CC0-1.0",
+      "description": "Brushed acoustic jazz drum kit",
+      "status": "ok",
+      "audio_files": 4796,
+      "size_mb": 1820.55
+    },
+    {
+      "slug": "karoryfer-unruly-drums",
+      "url": "https://github.com/sfzinstruments/karoryfer.unruly-drums.git",
+      "commit": "9bf75c2a1392f190cd1c264645653629f0b3a097",
+      "license": "CC0-1.0",
+      "description": "Gritty acoustic drum kit",
+      "status": "ok",
+      "audio_files": 5865,
+      "size_mb": 795.43
+    },
+    {
+      "slug": "sfz-virtuosity-drums",
+      "url": "https://github.com/sfzinstruments/virtuosity_drums.git",
+      "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+      "license": "CC0-1.0",
+      "description": "Acoustic jazz kit & percussion",
+      "status": "ok",
+      "audio_files": 4858,
+      "size_mb": 1469.0
+    }
+  ]
+}
