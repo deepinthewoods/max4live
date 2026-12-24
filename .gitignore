@@ -6,6 +6,7 @@ __pycache__/
 # C++ / CMake build artefacts
 vst-tonemapper/build/
 vst-plugins/build/
+vst-vocalsampler/build/
 *.obj
 *.pdb
 *.lib

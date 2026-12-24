@@ -10,6 +10,7 @@ Max for Live devices, JavaScript engines, and offline synth tone-mapping / envel
 - **`attack-override/`**: Universal **Synth-Aware Attack Override** (`[TN] Attack Override.amxd`) with acoustically calibrated envelope curves and Pad Assist.
 - **`vst-tonemapper/`**: Native C++20 / JUCE 9 **pure-VST3 + Standalone** Tone Mapper (`Tone Mapper.vst3`, zero VST2) with child VST3 synth hosting, lossless state injection, built-in offline folder analyzer, and MIDI Out mode.
 - **`vst-plugins/`**: Native C++20 / JUCE 9 **pure-VST3 + Standalone** cross-DAW ports of our Max for Live devices (`TN Note Dropper.vst3`, `TN Mite.vst3`, `TN Auto Strum.vst3`, `TN Morphling.vst3`, `TN Morphling Synth.vst3`, and `TN Attack Override.vst3`).
+- **`vst-vocalsampler/`**: Native C++20 / JUCE 9 **pure-VST3 + Standalone** always-recording 30-second vocal pitch-tracked circular-buffer sampler (`TN Vocal Sampler.vst3`, 5 selectable vocal pitch algorithms, 4 Freeze slots, silence-skipping Start/Seek, Top-5 Pitch Rank, and waveform + piano-roll visualizer).
 
 ---
 
